@@ -1,0 +1,80 @@
+CP422 Group 9 — Member 2: PySpark ETL and Data Engineering
+
+Upload notebook/member2_etl.ipynb into the repository's notebook folder.
+It contains exactly one code cell and includes the entire ETL implementation.
+Copy that cell into the group's master notebook when integrating.
+modules/member2_etl.py is the same implementation with a command-line entry point.
+tests/test_member2_etl.py validates the actual notebook and failure cases.
+You can upload the matching modules/ and tests/ folders too.
+Do not upload the raw CSVs or generated Parquet datasets to GitHub.
+
+RUN IN A NOTEBOOK
+Use an existing PySpark session called spark. Edit the configuration near the
+bottom of the cell and set M2_RUN = True. Default False prevents an accidental run
+before Member 1's storage is configured. No helper file imports are required.
+
+M2_RAW_ROOT: folder containing all five CSVs:
+orders.csv, order_products__prior.csv, products.csv, aisles.csv, departments.csv.
+M2_OUTPUT_ROOT: a NEW output directory. Existing output datasets are never overwritten.
+If a write fails partway through, choose a new output directory before retrying.
+
+For Hadoop, use Member 1's actual HDFS URI, such as
+hdfs://namenode:8020/cp422/raw (example hostname; not universal).
+Unqualified /cp422 paths use Spark's configured default filesystem.
+For Databricks, use the group's /Volumes/... paths. Databricks needs network and
+Hadoop configuration to access a separate local HDFS cluster; a Volume is not HDFS.
+For local Spark, use file:/// paths accessible to the Spark process. Distributed
+workers must all have access to the inputs, so use HDFS/shared storage on a cluster.
+
+STANDALONE ALTERNATIVE
+spark-submit --master local[2] modules/member2_etl.py --raw file:///path/to/csvs --output file:///path/to/new-output
+Use Member 1's cluster configuration/master for the distributed run.
+Tested runtime: Python 3.11, Spark 4.0.1, Java 17. Databricks provides PySpark;
+do not replace its packaged PySpark. Local tests also need pytest.
+Run tests with: python -m pytest tests/test_member2_etl.py -q
+
+CLEANING POLICY
+Explicit CSV schemas cast numeric fields; malformed numeric/CSV records fail fast.
+Invalid/null required values are counted and removed. A null days_since_prior_order
+is valid on an order_number=1 order. No product categories are arbitrarily removed.
+Exact duplicates are removed. Repeated order/product pairs become one item per basket.
+Conflicting dimension/order keys or unmatched joins fail instead of silently losing
+transactions. Missing products/aisles/departments and prior orders without items fail.
+The analytical table intentionally omits add_to_cart_order and reordered: this is
+an item-presence basket model, so inconsistent duplicate purchase metadata is not used.
+
+HANDOFF TO MEMBERS 3, 4, AND 5
+<output>/baskets: order_id LONG, user_id LONG, order_number INT,
+items ARRAY<INT> (sorted, unique), split STRING (train or test).
+<output>/transactions: one row per order_id/product_id, user and product metadata,
+order timing fields and split. Full schemas are recorded in metrics.
+<output>/products: product_id, product_name, aisle_id, aisle, department_id, department.
+<output>/metrics: one JSON text record containing counts, paths, schemas and runtime.
+These are Spark dataset DIRECTORIES containing part files, not single files.
+Transactions and baskets are partitioned by split; read the parent directory.
+Temporary SQL views: m2_transactions, m2_baskets, m2_products (current session only).
+
+Default proposed split: last prior order held out for each user with at least two
+prior orders; all earlier orders train. Users with one prior order remain in train.
+Only order_products__prior is used, not Instacart's original train/test label sets.
+Tell Members 3 and 4 to filter split='train' on the SAME basket dataset.
+Member 5 uses split='test' and defines the cart/hidden-item evaluation.
+Agree this policy with the group; M2_HOLDOUT=False/--no-holdout keeps all baskets
+in train but provides no held-out data. Support/confidence tuning belongs to Member 3.
+Member 4 owns TSV preparation for Hadoop Streaming.
+
+Notebook variables after running: m2_transactions, m2_products, m2_baskets,
+m2_train_baskets, m2_test_baskets, m2_metrics.
+
+AI DISCLOSURE
+OpenAI. (2026, November 28). Codex [AI coding assistant], this project conversation.
+Assistance: generated and debugged Member 2 ETL code, notebook, tests, and usage notes.
+Source comments record this assistance. The group must also disclose it in the
+report references using the instructor's required format. These usage notes are
+not report prose. Save the conversation/shared link if your instructor requires it.
+
+TECHNICAL REFERENCES
+Apache Spark 4.0.1 CSV documentation:
+https://spark.apache.org/docs/4.0.1/sql-data-sources-csv.html
+Apache Spark 4.0.1 collect_set documentation:
+https://spark.apache.org/docs/4.0.1/api/python/reference/pyspark.sql/api/pyspark.sql.functions.collect_set.html
