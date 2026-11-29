@@ -175,7 +175,8 @@ def test_run_replaces_existing_outputs(spark, raw, tmp_path):
     with orders.open("w", newline="", encoding="utf-8") as handle:
         csv.writer(handle).writerows(rows)
 
-    output_uri = (tmp_path / "processed" / "etl").as_uri()
+    # Keep generated Parquet outside the raw CSV directory.
+    output_uri = (tmp_path.parent / (tmp_path.name + "_processed") / "etl").as_uri()
     first = run_etl(spark, raw.as_uri(), output_uri, validation_fraction=0.5)
     second = run_etl(spark, raw.as_uri(), output_uri, validation_fraction=0.5)
     assert first["metrics"]["basket_count"] == 5

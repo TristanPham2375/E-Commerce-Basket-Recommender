@@ -1,0 +1,33 @@
+# Private datasets and generated outputs
+*.csv
+*.parquet
+*.snappy.parquet
+*.crc
+data/
+datasets/
+instacart/
+processed/
+output/
+artifacts/
+
+# Credentials and local configuration
+.env
+.env.*
+!.env.example
+.venv/
+venv/
+
+# Python / Jupyter artifacts
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ipynb_checkpoints/
+*.egg-info/
+.coverage
+htmlcov/
+
+# Local OS/editor noise
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
