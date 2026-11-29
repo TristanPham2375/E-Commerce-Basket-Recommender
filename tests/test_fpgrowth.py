@@ -165,8 +165,13 @@ def test_confidence_tuning_reuses_support_model(baskets):
     )
     assert len(records) == 2
     assert records[0]["min_support"] == records[1]["min_support"] == 0.5
-    assert records[0]["rule_count"] >= records[1]["rule_count"]
+    # The two thresholds must change the rules on the *Java* FP-Growth model.
+    # Previously .setMinConfidence() updated only the Python-side param; both
+    # rows incorrectly reported the same rule count.
+    assert records[0]["rule_count"] == 2
+    assert records[1]["rule_count"] == 0
     assert tuned.getMinConfidence() == best["min_confidence"]
+    assert tuned._java_obj.getMinConfidence() == pytest.approx(best["min_confidence"])
 
 
 def test_output_safety_guards():
