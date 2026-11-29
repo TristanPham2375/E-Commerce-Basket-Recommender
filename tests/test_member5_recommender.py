@@ -139,3 +139,36 @@ def test_evaluate_accepts_integer_mllib_rules(integer_rules, products, baskets):
     assert metrics[5]["hit_rate"] == 1.0
     assert metrics[5]["recall"] == 1.0
     assert metrics[1]["recall"] == 0.5
+
+
+def test_recommend_uses_same_rule_for_score_and_explanation(spark, products):
+    """Do not mix the max confidence of one rule with the lift of another."""
+    overlapping_rules = spark.createDataFrame(
+        [
+            ([1], [3], 0.1, 0.80, 1.00),  # score 0.80
+            ([2], [3], 0.1, 0.40, 3.00),  # score 1.20; should win
+        ],
+        ["antecedent", "consequent", "support", "confidence", "lift"],
+    )
+
+    result = recommend(overlapping_rules, products, [1, 2], top_k=5).collect()
+    assert len(result) == 1
+    winner = result[0]
+    assert winner["product_id"] == 3
+    assert winner["score"] == pytest.approx(1.20)
+    assert winner["confidence"] == pytest.approx(0.40)
+    assert winner["lift"] == pytest.approx(3.00)
+
+
+def test_recommend_breaks_equal_scores_by_product_id(spark, products):
+    """Top-K order is stable when two products have identical rule scores."""
+    tied_rules = spark.createDataFrame(
+        [
+            ([1], [3], 0.1, 0.50, 2.00),
+            ([1], [2], 0.1, 0.50, 2.00),
+        ],
+        ["antecedent", "consequent", "support", "confidence", "lift"],
+    )
+
+    result = recommend(tied_rules, products, [1], top_k=2).collect()
+    assert [row["product_id"] for row in result] == [2, 3]
