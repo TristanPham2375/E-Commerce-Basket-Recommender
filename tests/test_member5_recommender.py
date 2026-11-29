@@ -50,6 +50,19 @@ def rules(spark):
 
 
 @pytest.fixture()
+def integer_rules(spark):
+    """Mirror MLlib FP-Growth: antecedent and consequent are array<int>."""
+    return spark.createDataFrame(
+        [
+            ([1], [2], 0.4, 0.8, 2.0),
+            ([1], [3], 0.3, 0.6, 1.5),
+            ([2], [4], 0.2, 0.5, 1.2),
+        ],
+        ["antecedent", "consequent", "support", "confidence", "lift"],
+    )
+
+
+@pytest.fixture()
 def baskets(spark, tmp_path):
     df = spark.createDataFrame(
         [
@@ -105,3 +118,24 @@ def test_evaluate_rejects_empty_baskets(rules, products, baskets):
     empty = baskets.filter("order_id < 0")
     with pytest.raises(ValueError, match="no baskets"):
         evaluate(rules, products, empty)
+
+def test_recommend_accepts_integer_mllib_rules(integer_rules, products):
+    # Real HDFS FP-Growth rules use integer IDs, unlike the legacy test rules.
+    recs = recommend(integer_rules, products, [1], top_k=5).collect()
+    assert [row["product_id"] for row in recs] == [2, 3]
+    assert all(row["product_id"] != 1 for row in recs)
+
+
+def test_load_baskets_preserves_integer_ids(baskets):
+    # End-to-end evaluation must not silently cast ETL product IDs to strings.
+    assert baskets.schema["items"].dataType.elementType.simpleString() == "int"
+    assert baskets.first()["items"] == [1, 2, 3, 4]
+
+
+def test_evaluate_accepts_integer_mllib_rules(integer_rules, products, baskets):
+    # Integer rules and baskets must work together without adapter cells.
+    metrics = evaluate(integer_rules, products, baskets, k_values=(1, 5))
+    assert metrics["evaluated_baskets"] == 1
+    assert metrics[5]["hit_rate"] == 1.0
+    assert metrics[5]["recall"] == 1.0
+    assert metrics[1]["recall"] == 0.5
