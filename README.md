@@ -1,128 +1,119 @@
 # Collaborative E-Commerce Market Basket Recommender System
 
-**CP422 — Programming for Big Data | Group 9 | Wilfrid Laurier University**
+**CP422 Programming for Big Data · Group 9 · Wilfrid Laurier University**
 
-A distributed Instacart market-basket recommendation project built with Hadoop HDFS,
-Hadoop YARN, Apache Spark (PySpark), and JupyterLab. The project combines basket
-construction, frequent itemset mining, recommendation generation, and model evaluation.
+A distributed market-basket mining project using Instacart data, Hadoop HDFS, Hadoop YARN, Apache Spark (PySpark 3.5.8), and Jupyter.
 
-> **Status (November 28, 2026):** ETL is validated on the full dataset. The FP-Growth,
-> MapReduce baseline, recommendation modules, final notebook, and packaged one-command
-> Docker setup are in progress. Do not treat this branch as a finished submission.
+> **Development status (29 Nov 2026):** Data ingestion, ETL, FP-Growth mining, HDFS model persistence, and a cleaned master notebook have been validated on our shared cluster. A teammate has contributed Module 5 recommendation/evaluation code on `main`, but its integration with the integer-ID FP-Growth outputs still needs validation. Module 4's MapReduce baseline and self-contained Docker/bootstrap packaging remain unfinished. **This repository is not yet a clean-machine, one-command submission.**
 
-## Architecture
+## Project architecture
 
-1. **Raw input:** Six original Instacart CSV files stored in HDFS.
-2. **Distributed ETL:** `modules/etl.py` validates records, joins product metadata,
-   and constructs unique, deterministically ordered shopping baskets.
-3. **Mining:** Spark MLlib FP-Growth and Hadoop Streaming/MapReduce baseline (in progress).
-4. **Evaluation:** Training baskets from historical `prior` orders; the labeled future
-   `order_products__train` orders are deterministically divided into validation
-   (20%) and final evaluation (80%) partitions by user ID. The official unlabeled
-   `test` orders are excluded from metric calculation.
-5. **Orchestration:** A master Jupyter notebook (integration in progress) will call
-   version-controlled Python modules and show saved execution results.
+1. **HDFS raw data:** Six original Instacart CSV files under `hdfs://spark-master:9000/cp422/raw`.
+2. **Module 2 — ETL:** `modules/etl.py` validates, joins and deduplicates raw records, writing transactions, product metadata, shopping baskets and metrics to HDFS.
+3. **Module 3 — FP-Growth:** `modules/fpgrowth.py` trains on historical `prior` baskets, mines directional association rules, measures validation coverage and unranked hold-one-item-out hit rate, and saves the model plus supporting artifacts.
+4. **Module 4 — MapReduce baseline:** A separate planned comparison component. It is *not a dependency* of Module 5's FP-Growth recommendations.
+5. **Module 5 — Recommendation/evaluation:** `modules/member5_recommender.py` is a teammate contribution for ranked recommendations, HitRate@K, Recall@K, catalog coverage and example baskets. It reads Module 2 Parquet data and Module 3 association rules. **Integration and Spark 3.5.8 compatibility tests are pending.**
 
-### Project layout
+The master notebook, `notebook/CP422_MarketBasket.ipynb`, currently demonstrates Modules 1–3 and basic sample recommendations. Module 5 has **not yet** been folded into that notebook.
+
+## Repository layout
 
 ```text
-modules/etl.py             Distributed ETL and HDFS Parquet output
-tests/test_etl.py          Synthetic-data regression / correctness tests
-notebook/                 Master notebook will be added here
-infrastructure/           Reproducible Docker Compose setup to be added
-requirements.txt          Python dependencies for local test development
-.gitignore                Excludes raw datasets, derived data and local secrets
+modules/etl.py                  Validated distributed data preparation
+modules/fpgrowth.py             Validated FP-Growth and basic validation
+modules/member5_recommender.py  Teammate's ranking/evaluation (integration pending)
+notebook/CP422_MarketBasket.ipynb  Main runnable notebook (Modules 1–3)
+tests/test_etl.py               Module 2 correctness tests
+tests/test_fpgrowth.py          Module 3 correctness tests
+tests/test_member5_recommender.py  Module 5 teammate unit tests
+infrastructure/                Placeholder pending packaging of Docker setup
+requirements.txt               Python 3 / Spark local test dependencies
 ```
 
-## Dataset and storage
+The older separate Module 3 script and duplicate notebook were deleted after their functionality was consolidated into `modules/fpgrowth.py` and the master notebook. Their original commits remain available in Git history.
+
+## Dataset and data separation
 
 Source: [Instacart Market Basket Analysis](https://www.kaggle.com/competitions/instacart-market-basket-analysis/data).
 
-Download the six CSVs separately. Raw datasets must **not** be committed to GitHub.
+Upload these six files to the HDFS raw directory: `aisles.csv`, `departments.csv`, `orders.csv`, `products.csv`, `order_products__prior.csv`, and `order_products__train.csv`. Do **not** commit raw datasets to GitHub.
 
-Current integration cluster hostnames and paths:
+- **Model training:** Only historical `prior` orders (`split='train'`).
+- **Validation:** A deterministic, user-separated subset of labeled future Instacart `train` orders.
+- **Reserved evaluation:** Remaining labeled future orders, excluded from model selection.
+- **Unlabeled Instacart `test` orders:** Not used for training labels or evaluation.
+
+Validated ETL output at `hdfs://spark-master:9000/cp422/processed/etl`:
+
+| Partition | Basket count |
+| --- | ---: |
+| Train | 3,214,874 |
+| Validation | 26,084 |
+| Evaluation | 105,125 |
+| **All** | **3,346,083** |
+
+The verified ETL produced 33,819,106 transaction records, with no duplicate or empty baskets.
+
+## FP-Growth experiments and saved model
+
+On the validation hold-one-item-out protocol:
+
+| Support | Confidence | Itemsets | Rules | Carts covered | Hit-rate@any |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1% | 30% | 116 | 2 | 5.23% | 0.20% |
+| 0.5% | 30% | 326 | 5 | 9.14% | 0.37% |
+| **0.5%** | **10%** | **326** | **92** | **55.57%** | **3.71%** |
+
+For the selected model, 916 of 24,718 eligible future validation carts contained the hidden product among recommendations; 13,737 carts received at least one recommendation. Mean rule lift was **2.233**, with 91/92 directional rules above lift 1. These results describe association quality and **unranked hit-rate@any**, not top-K predictive accuracy.
+
+Saved model root:
 
 ```text
-HDFS raw CSV directory: hdfs://spark-master:9000/cp422/raw/
-HDFS ETL output root:   hdfs://spark-master:9000/cp422/processed/etl/
+hdfs://spark-master:9000/cp422/models/fpgrowth_support_005_conf_010/
+  model/
+  association_rules/
+  frequent_itemsets/
+  metrics/
 ```
 
-The ETL produces Parquet dataset **directories**: `transactions/`, `baskets/`,
-and `products/`, plus `metrics/`. Output tables have a `split` column
-(`train`, `validation`, or `evaluation`). The ETL rewrites only its named
-processed directories; raw CSV files are never overwritten.
+The model was trained with **0.5% min support and 10% min confidence**. Only the tested support values have been compared; 0.5% is a practical choice, not a proven global optimum.
 
-## Running ETL on an already configured cluster
+**Module 5 integration warning:** The saved FP-Growth `antecedent` / `consequent` arrays contain **integer** product IDs. Module 5 currently converts basket items to **strings**; normalize both sides to the same type before an end-to-end run. Its reported ranking metrics must be independently verified on the actual Spark **3.5.8** cluster (its unit tests were written against Spark 4.0.1).
 
-The working integration environment uses **Spark 3.5.8**, Hadoop **3.4.1**,
-one YARN worker, and an HDFS replication factor of 1.
+## Running the notebook on the configured cluster
 
-From a notebook attached to the Docker-hosted Spark kernel:
+The development environment is the upstream [cmdviegas/hadoop-spark](https://github.com/cmdviegas/hadoop-spark) Docker project with local configuration changes: Hadoop 3.4.1; Spark 3.5.8 on YARN; one worker; HDFS replication factor 1; YARN node memory 8,192 MB; maximum container allocation **6,144 MB**.
 
-```python
-import sys
-sys.path.insert(0, "/home/myuser/myfiles/E-Commerce-Basket-Recommender/modules")
-from etl import run_etl
+The master notebook initializes its Spark session with one executor, one core, a **3 GB heap** and 512 MB executor overhead. If your Jupyter kernel already initialized Spark with different memory, **restart the kernel** before running the first notebook cell.
 
-result = run_etl(
-    spark=spark,  # an existing SparkSession configured with master=yarn
-    raw_root="hdfs://spark-master:9000/cp422/raw",
-    output_root="hdfs://spark-master:9000/cp422/processed/etl",
-    validation_fraction=0.20,
-)
-baskets_df = result["baskets"]
-baskets_df.groupBy("split").count().show()
-```
+Open `notebook/CP422_MarketBasket.ipynb` in the Docker-hosted Jupyter kernel. In the notebook:
 
-ETL outputs from the November 28, 2026 integration test:
+- `RUN_ETL = True` rebuilds ETL Parquet from raw HDFS CSVs.
+- `RUN_FP_TRAINING = True` trains and persists the FP-Growth model.
+- Set both to `False` **only when the matching ETL and model HDFS artifacts already exist**; this fast path was successfully executed top-to-bottom on 29 Nov 2026.
 
-| Split | Baskets |
-| --- | ---: |
-| train | 3,214,874 |
-| validation | 26,084 |
-| evaluation | 105,125 |
-| **Total** | **3,346,083** |
+The full training path had been tested during development, but the reorganized notebook was last smoke-tested via its saved-artifact path; a final clean-kernel, train-from-scratch regression is still needed for complete reproduction assurance.
 
-The verified output contained **33,819,106 transactions**, no duplicate
-order baskets, and no empty baskets. ETL wall-clock time on the shared
-development cluster was about **180.4 seconds**.
+## Tests
 
-## Automated tests
-
-The ETL test suite runs against synthetic CSVs and a local Spark session.
-It is separate from the full HDFS integration test.
+From within the configured `spark-master` Docker container:
 
 ```bash
-docker exec spark-master bash -lc \
-  'cd /home/myuser/myfiles/E-Commerce-Basket-Recommender && python -m pytest tests/test_etl.py -q'
+cd /home/myuser/myfiles/E-Commerce-Basket-Recommender
+python -m pytest tests/test_etl.py tests/test_fpgrowth.py -q
 ```
 
-The refactored ETL passed **14 tests on Spark 3.5.8**. Use a new branch
-and rerun the tests before merging changes into `main`.
+The ETL (14 tests) and FP-Growth (11 tests) suites passed separately on Spark 3.5.8 during development. Module 5's own tests exist but require integration testing and may need data-type fixes before being combined with the saved FP-Growth artifacts.
 
-## Reproducibility work still to complete
+## Remaining tasks before submission
 
-Before grading, this repository will include its finalized Docker Compose
-configuration, pinned runtime dependencies, an ingestion/bootstrap script,
-the master notebook, and one-command/step-by-step clean-machine execution
-instructions. The currently running development cluster was initially
-configured from the upstream project and is not yet recreated solely by
-cloning this repository.
+- Complete Module 4's planned Hadoop MapReduce baseline if required by the course rubric.
+- Normalize Module 5 input product IDs, verify its ranking/evaluation logic, test on the reserved `evaluation` split, and demonstrate samples in the main notebook.
+- Package a reproducible Docker Compose setup and configuration files, upload script, and full clean-machine execution instructions; the current `infrastructure/` directory is a placeholder.
+- Confirm fresh-kernel notebook execution, test suites, and final ZIP contents.
 
-## Attribution and AI assistance
+## Credits and AI disclosure
 
-- Initial container infrastructure based on
-  [cmdviegas/hadoop-spark](https://github.com/cmdviegas/hadoop-spark).
-  Retain upstream license notices and document local Docker/Hadoop adjustments
-  when infrastructure files are added.
-- The initial Member 2 ETL implementation, notebook, and tests were contributed
-  to the project by a team member. The original implementation is available
-  in the repository's Git history.
-- Member 2's original files disclose assistance from OpenAI Codex. The ETL
-  refactor and updated tests disclose OpenAI ChatGPT assistance in source headers.
-  Review and independently validate generated code before submission.
+The initial infrastructure derives from the open-source [cmdviegas/hadoop-spark project](https://github.com/cmdviegas/hadoop-spark); retain applicable license and attribution notices in the final packaging. The original ETL and FP-Growth teammate contributions are preserved in Git history, with their original AI acknowledgments. The current `modules/etl.py` and `modules/fpgrowth.py` include their refactoring disclosures. Module 5 retains its teammate's attribution.
 
-**Course requirement:** The instructor has allowed AI assistance for
-execution/setup instructions, but **not for writing the project report**.
-Report text must be written by the team, with required disclosures and
-attribution supplied by the students.
+The instructor's direction was to use AI support for technical execution/instructions **not for writing the project report**; the team must author that report independently.

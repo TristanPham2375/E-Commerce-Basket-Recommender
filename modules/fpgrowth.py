@@ -141,27 +141,76 @@ def evaluation_probes(baskets, split=VALIDATION):
 
 
 def evaluate_fpgrowth(model, baskets, split=VALIDATION):
-    """Compute honest distributed hit-rate and coverage for partial future carts.
+    """Distributed hold-one-item-out evaluation without model.transform().
 
-    Predictions from Spark's transform() are NOT ranked, so the metric is
-    hit-rate@any rather than HitRate@K. Member 5 can compute ranked @K metrics.
+    Spark FP-Growth transform collects all association rules at the driver and
+    broadcasts them. For larger rule sets this can exhaust driver/executor
+    resources. Instead, index rules by one antecedent item, join them to cart
+    items on that key, and verify the complete antecedent is contained in the
+    visible cart. No association-rule collection or cart/rule cross-join.
+
+    Computes *unranked* hit-rate@any and recommendation coverage. Ranked
+    HitRate@K/Recall@K belongs to the recommendation evaluation module.
     """
-    probes = evaluation_probes(baskets, split)
-    predicted = model.transform(probes)
-    summary = predicted.agg(
-        F.count("*").alias("orders"),
-        F.sum(F.when(F.size("prediction") > 0, 1).otherwise(0)).alias("covered"),
-        F.sum(
-            F.when(F.expr("array_contains(prediction, heldout)"), 1).otherwise(0)
-        ).alias("hits"),
-        F.avg(F.size("prediction")).alias("avg_predictions"),
-    ).first()
+    probes = evaluation_probes(baskets, split).select(
+        "order_id", "items", "heldout"
+    )
+    # Every nonempty rule antecedent has a first item. A matching cart must
+    # contain that item, so the equijoin cannot omit any applicable rules.
+    rules = (
+        model.associationRules
+        .filter(F.size("antecedent") > 0)
+        .select(
+            F.element_at("antecedent", 1).alias("_anchor"),
+            "antecedent",
+            "consequent",
+        )
+    )
+    cart_items = probes.select(
+        "order_id", "heldout", "items",
+        F.explode("items").alias("_anchor"),
+    )
+    candidates = (
+        cart_items.join(rules, "_anchor", "inner")
+        .filter(
+            F.size(F.array_except(F.col("antecedent"), F.col("items"))) == 0
+        )
+        .select(
+            "order_id", "heldout",
+            F.explode(
+                F.array_except(F.col("consequent"), F.col("items"))
+            ).alias("product_id"),
+        )
+        .dropDuplicates(["order_id", "product_id"])
+    )
+    per_order = (
+        candidates.groupBy("order_id")
+        .agg(
+            F.count("*").alias("prediction_count"),
+            F.max(
+                (F.col("product_id") == F.col("heldout")).cast("int")
+            ).alias("hit"),
+        )
+    )
+    # Left join retains future baskets for which NO association rule matches.
+    summary = (
+        probes.select("order_id")
+        .join(per_order, "order_id", "left")
+        .fillna({"prediction_count": 0, "hit": 0})
+        .agg(
+            F.count("*").alias("orders"),
+            F.sum((F.col("prediction_count") > 0).cast("int")).alias("covered"),
+            F.sum("hit").alias("hits"),
+            F.avg("prediction_count").alias("avg_predictions"),
+        )
+        .first()
+    )
 
     count = int(summary["orders"])
     if count == 0:
         raise ValueError("No eligible future baskets with >=2 items in " + split)
-    covered = int(summary["covered"])
-    hits = int(summary["hits"])
+    covered = int(summary["covered"] or 0)
+    hits = int(summary["hits"] or 0)
     return {
         "split": split,
         "eligible_orders": count,
@@ -191,7 +240,11 @@ def tune_fpgrowth(baskets, configurations=DEFAULT_CONFIGS, num_partitions=4):
             models[support] = train_fpgrowth(
                 baskets, support, confidence, num_partitions
             )
-        model = models[support].setMinConfidence(confidence)
+        # FPGrowthModel.setMinConfidence updates Python params but does not
+        # synchronize the underlying JVM model used by associationRules.
+        # copy(extra) applies the new value to both Python and Java.
+        base_model = models[support]
+        model = base_model.copy({base_model.minConfidence: confidence})
         start = time.perf_counter()
         scores = evaluate_fpgrowth(model, baskets, VALIDATION)
         rows.append({
@@ -212,9 +265,10 @@ def tune_fpgrowth(baskets, configurations=DEFAULT_CONFIGS, num_partitions=4):
             -row["rule_count"], row["min_support"],
         )
     )
-    selected_model = models[best["min_support"]].setMinConfidence(
-        best["min_confidence"]
-    )
+    base_model = models[best["min_support"]]
+    selected_model = base_model.copy({
+        base_model.minConfidence: best["min_confidence"]
+    })
     return selected_model, rows, best
 
 

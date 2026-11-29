@@ -130,14 +130,48 @@ def test_evaluation_metrics_on_future_only(model, baskets):
     assert evaluation["eligible_orders"] == 2
 
 
+
+def test_distributed_evaluation_matches_spark_transform_on_small_fixture(model, baskets):
+    """Reference-check optimized evaluation against Spark's original API."""
+    probes = evaluation_probes(baskets, "validation")
+    predictions = model.transform(probes)
+    reference = predictions.agg(
+        F.count("*").alias("orders"),
+        F.sum((F.size("prediction") > 0).cast("int")).alias("covered"),
+        F.sum(F.expr("cast(array_contains(prediction, heldout) as int)")).alias("hits"),
+        F.avg(F.size("prediction")).alias("mean_size"),
+    ).first()
+    result = evaluate_fpgrowth(model, baskets, "validation")
+    assert result["eligible_orders"] == reference.orders
+    assert result["covered_orders"] == reference.covered
+    assert result["hit_orders"] == reference.hits
+    assert result["avg_predictions"] == pytest.approx(reference.mean_size)
+
+
+def test_no_matching_rules_returns_zero_coverage(baskets):
+    """Support=1 makes the synthetic training baskets contain no useful pairs."""
+    model = train_fpgrowth(
+        baskets, min_support=1.0, min_confidence=0.9, num_partitions=2
+    )
+    summary = evaluate_fpgrowth(model, baskets, "validation")
+    assert summary["covered_orders"] == 0
+    assert summary["hit_orders"] == 0
+    assert summary["hit_rate_any"] == 0.0
+
+
 def test_confidence_tuning_reuses_support_model(baskets):
     tuned, records, best = tune_fpgrowth(
         baskets, configurations=[(0.5, 0.7), (0.5, 0.95)], num_partitions=2
     )
     assert len(records) == 2
     assert records[0]["min_support"] == records[1]["min_support"] == 0.5
-    assert records[0]["rule_count"] >= records[1]["rule_count"]
+    # The two thresholds must change the rules on the *Java* FP-Growth model.
+    # Previously .setMinConfidence() updated only the Python-side param; both
+    # rows incorrectly reported the same rule count.
+    assert records[0]["rule_count"] == 2
+    assert records[1]["rule_count"] == 0
     assert tuned.getMinConfidence() == best["min_confidence"]
+    assert tuned._java_obj.getMinConfidence() == pytest.approx(best["min_confidence"])
 
 
 def test_output_safety_guards():
