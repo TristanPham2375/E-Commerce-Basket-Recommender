@@ -72,16 +72,18 @@ def recommend(rules, products, cart_items, top_k=10):
         .withColumn("product_id", F.explode("recommended_items"))
         .withColumn("product_id", F.col("product_id").cast("int"))
         .groupBy("product_id")
-        .agg(
-            F.max("confidence").alias("confidence"),
-            F.max("lift").alias("lift"),
-            F.max("score").alias("score"),
-        )
+        # A product can be suggested by several matching rules. Select ONE
+        # highest-scoring rule rather than taking independent maxima of its
+        # confidence, lift and score (which may come from different rules).
+        # Spark compares structs lexicographically: score is the primary key.
+        .agg(F.max(F.struct("score", "confidence", "lift")).alias("best_rule"))
+        .select("product_id", "best_rule.*")
     )
     return (
         candidates.join(products, "product_id")
         .select("product_id", "product_name", "aisle", "department", "confidence", "lift", "score")
-        .orderBy(F.desc("score"), F.desc("confidence"), F.desc("lift"))
+        # Deterministic product-ID tie-break makes top-K repeatable.
+        .orderBy(F.desc("score"), F.desc("confidence"), F.desc("lift"), F.asc("product_id"))
         .limit(top_k)
     )
 
