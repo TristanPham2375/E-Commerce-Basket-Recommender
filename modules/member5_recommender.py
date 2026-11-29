@@ -32,20 +32,38 @@ def load_baskets(spark, baskets_path, split, min_items=4):
         baskets
         .withColumn(
             "items",
-            F.expr("filter(transform(items, x -> cast(x as string)), x -> x is not null)"),
+            F.expr("filter(transform(items, x -> cast(x as int)), x -> x is not null)"),
         )
         .filter(F.size("items") >= min_items)
     )
 
 
 def _scored(rules):
-    return rules.withColumn("score", F.col("confidence") * F.col("lift"))
+    """Normalize FP-Growth rule IDs to integers before matching shopping carts.
+
+    Spark MLlib outputs array<int>; the initial standalone unit tests used
+    array<string>. This adapter accepts either representation and prevents
+    array_except / array_intersect from receiving incompatible element types.
+    """
+    return (
+        rules
+        .withColumn(
+            "antecedent",
+            F.expr("transform(antecedent, x -> cast(x as int))"),
+        )
+        .withColumn(
+            "consequent",
+            F.expr("transform(consequent, x -> cast(x as int))"),
+        )
+        .withColumn("score", F.col("confidence") * F.col("lift"))
+    )
 
 
 def recommend(rules, products, cart_items, top_k=10):
     if not cart_items:
         raise ValueError("cart_items must not be empty")
-    cart = F.array(*[F.lit(str(item)) for item in cart_items])
+    # Match the integer IDs stored in the actual ETL and FP-Growth outputs.
+    cart = F.array(*[F.lit(int(item)) for item in cart_items])
     candidates = (
         _scored(rules)
         .filter(F.size(F.array_except("antecedent", cart)) == 0)
