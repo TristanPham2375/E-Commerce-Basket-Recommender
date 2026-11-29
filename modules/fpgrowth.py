@@ -240,7 +240,11 @@ def tune_fpgrowth(baskets, configurations=DEFAULT_CONFIGS, num_partitions=4):
             models[support] = train_fpgrowth(
                 baskets, support, confidence, num_partitions
             )
-        model = models[support].setMinConfidence(confidence)
+        # FPGrowthModel.setMinConfidence updates Python params but does not
+        # synchronize the underlying JVM model used by associationRules.
+        # copy(extra) applies the new value to both Python and Java.
+        base_model = models[support]
+        model = base_model.copy({base_model.minConfidence: confidence})
         start = time.perf_counter()
         scores = evaluate_fpgrowth(model, baskets, VALIDATION)
         rows.append({
@@ -261,9 +265,10 @@ def tune_fpgrowth(baskets, configurations=DEFAULT_CONFIGS, num_partitions=4):
             -row["rule_count"], row["min_support"],
         )
     )
-    selected_model = models[best["min_support"]].setMinConfidence(
-        best["min_confidence"]
-    )
+    base_model = models[best["min_support"]]
+    selected_model = base_model.copy({
+        base_model.minConfidence: best["min_confidence"]
+    })
     return selected_model, rows, best
 
 
