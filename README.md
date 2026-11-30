@@ -6,7 +6,7 @@ A distributed market-basket mining and product recommendation system built with 
 
 **Verification:** All **70 regression tests passed** on the original Windows/WSL2 development cluster. The full-data Hadoop Streaming comparison, FP-Growth and ranked recommendation evaluations, and 16-cell saved-artifact notebook demonstration were also verified there. The complete Docker environment, **35-cell / 18-code-cell source notebook**, modules, tests and setup instructions are included in this repository. The latest notebook additionally includes a **not-yet-runtime-verified interactive cart demo** in Section 6.3. The portable installer has been statically checked, but full fresh-device execution must be verified on each target environment.
 
-**For instructors and reviewers:** Start with [00_READ_ME_FIRST.md](00_READ_ME_FIRST.md) for the two-notebook explanation, how to view the recorded outputs, and the complete rerun procedure. The MyLS code ZIP includes a separate `submission/CP422_MarketBasket_Executed_Demo.ipynb` with previously recorded results in **all 16 code cells of the older saved-artifact run**; those outputs do not demonstrate the later Module 4/5 reordering or the new live-cart section. The source notebook on GitHub intentionally has blank outputs to support clean execution.
+**For instructors and reviewers:** Start with [00_READ_ME_FIRST.md](00_READ_ME_FIRST.md) to choose among the three notebooks. The updated `submission/CP422_MarketBasket_Executed_Demo.ipynb` contains the **current 18-code-cell notebook with Module 4 before Module 5 and the new live-cart demo**, retaining **15 historical cell outputs only where the code exactly matches**. The changed Module 5 loading cell and two live-cart cells have no output until rerun. The separate `submission/CP422_MarketBasket_Historical_Executed.ipynb` preserves **all 16 outputs from the earlier successful saved-artifact run**. The full source notebook intentionally has cleared outputs for a clean rebuild.
 
 ## Quick start
 
@@ -47,6 +47,9 @@ When running, open [JupyterLab](http://127.0.0.1:8888/lab) and the notebook at <
 ├── notebook/
 │   ├── CP422_MarketBasket.ipynb   # 18-code-cell integrated notebook + live-cart demo
 │   └── README.md                  # Notebook execution modes
+├── submission/
+│   ├── CP422_MarketBasket_Executed_Demo.ipynb     # Current notebook, 15 preserved outputs
+│   └── CP422_MarketBasket_Historical_Executed.ipynb # Original 16/16 recorded run
 ├── tests/
 │   ├── test_etl.py
 │   ├── test_fpgrowth.py
