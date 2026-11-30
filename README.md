@@ -6,7 +6,7 @@ A distributed market-basket mining and product recommendation system built with 
 
 **Verification:** All **70 regression tests passed** on the original Windows/WSL2 development cluster. The full-data Hadoop Streaming comparison, FP-Growth and ranked recommendation evaluations, and 16-cell saved-artifact notebook demonstration were also verified there. The complete Docker environment, **35-cell / 18-code-cell source notebook**, modules, tests and setup instructions are included in this repository. The latest notebook additionally includes a **not-yet-runtime-verified interactive cart demo** in Section 6.3. The portable installer has been statically checked, but full fresh-device execution must be verified on each target environment.
 
-**For instructors and reviewers:** Start with [00_READ_ME_FIRST.md](00_READ_ME_FIRST.md) to choose among the three notebooks. The updated `submission/CP422_MarketBasket_Executed_Demo.ipynb` contains the **current 18-code-cell notebook with Module 4 before Module 5 and the new live-cart demo**, retaining **15 historical cell outputs only where the code exactly matches**. The changed Module 5 loading cell and two live-cart cells have no output until rerun. The separate `submission/CP422_MarketBasket_Historical_Executed.ipynb` preserves **all 16 outputs from the earlier successful saved-artifact run**. The full source notebook intentionally has cleared outputs for a clean rebuild.
+**For instructors and reviewers:** Start with [00_READ_ME_FIRST.md](00_READ_ME_FIRST.md) to choose between the two notebooks. The updated `submission/CP422_MarketBasket_Executed_Demo.ipynb` contains the **current 18-code-cell notebook, Module 4 before Module 5, and the interactive live-cart section**. It retains **15 saved outputs** only where code matched the previous verified run. The updated Module 5 loading cell and two new live-cart cells must be executed on the cluster to generate their outputs. The runnable source notebook intentionally has cleared outputs for a clean rebuild.
 
 ## Quick start
 
@@ -47,9 +47,8 @@ When running, open [JupyterLab](http://127.0.0.1:8888/lab) and the notebook at <
 ├── notebook/
 │   ├── CP422_MarketBasket.ipynb   # 18-code-cell integrated notebook + live-cart demo
 │   └── README.md                  # Notebook execution modes
-├── submission/
-│   ├── CP422_MarketBasket_Executed_Demo.ipynb     # Current notebook, 15 preserved outputs
-│   └── CP422_MarketBasket_Historical_Executed.ipynb # Original 16/16 recorded run
+└── submission/
+    └── CP422_MarketBasket_Executed_Demo.ipynb  # Current demo; 15 preserved outputs
 ├── tests/
 │   ├── test_etl.py
 │   ├── test_fpgrowth.py
@@ -130,7 +129,7 @@ Both methods processed the **same 3,214,874 training baskets**, using support **
 The group submitted two notebook forms for different purposes:
 
 1. **Runnable source:** [`notebook/CP422_MarketBasket.ipynb`](notebook/CP422_MarketBasket.ipynb) has the full rebuild switches enabled and no saved execution outputs. It is the definitive executable code for evaluation, with all supporting modules in `modules/`.
-2. **Previously executed demonstration:** `submission/CP422_MarketBasket_Executed_Demo.ipynb` is included in the **MyLS code ZIP**, with saved outputs for all **16 Python code cells** and no stored execution errors. It reflects a completed *saved-artifact* session on the original Hadoop/Spark cluster: `RUN_ETL=False`, `RUN_FP_TRAINING=False`, `RUN_M4_HADOOP=False`. Its imports were updated to the final module filenames after the run; outputs were not regenerated. This notebook demonstrates reloading previously calculated results, **not** a new full-data training run.
+2. **Saved-artifact demonstration:** `submission/CP422_MarketBasket_Executed_Demo.ipynb` is included in the **MyLS code ZIP**. It contains the **same 18 code cells as the current source notebook** (including live-cart Section 6.3), with saved outputs in **15 unchanged cells from an earlier run**. Its updated Module 5 loading cell and both new live-cart cells have no saved outputs yet; the current notebook has **not** been run top-to-bottom. The demo reuses existing HDFS artifacts (`RUN_ETL=False`, `RUN_FP_TRAINING=False`, `RUN_M4_HADOOP=False`) rather than retraining all data.
 
 **To inspect the outputs**, extract the submitted ZIP and open the notebook under `submission/` in VS Code or JupyterLab. Don't use Run All merely to read saved outputs. **To rerun the workflow**, follow the [infrastructure guide](infrastructure/README.md) and use the *source* notebook with rebuild switches enabled. The professor's requested live demonstration is separate from the saved output record.
 
