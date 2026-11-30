@@ -436,3 +436,35 @@ def test_save_benchmark_record_uses_dedicated_hdfs_root():
     assert spark.frame.write.path == path
     with pytest.raises(ValueError, match="full training"):
         mr.save_benchmark_record(spark, verified, mr.MapReduceConfig(sample_fraction=0.01))
+
+
+def test_integrated_notebook_module4_cells_compile_and_keep_outputs_empty():
+    """Guard the single master notebook against missing Module 4 wiring."""
+    import json
+    notebook = (
+        MODULE_FILE.parent.parent / "notebook" / "CP422_MarketBasket.ipynb"
+    )
+    nb = json.loads(notebook.read_text())
+    assert nb["nbformat"] == 4
+    ids = [cell["id"] for cell in nb["cells"]]
+    assert len(ids) == len(set(ids))
+
+    source = "\n".join("".join(cell["source"]) for cell in nb["cells"])
+    for required in (
+        "RUN_M4_HADOOP = True",
+        "MapReduceConfig(",
+        "prepare_training_input(spark, m4_cfg)",
+        "run_hadoop_streaming(m4_export, m4_cfg)",
+        "compare_saved_fpgrowth(",
+        "finalize_benchmark_record(",
+        "save_benchmark_record(",
+        "load_benchmark_record(",
+        "from fpgrowth import train_fpgrowth",
+    ):
+        assert required in source
+
+    for cell in nb["cells"]:
+        if cell["cell_type"] == "code":
+            assert cell["execution_count"] is None
+            assert cell["outputs"] == []
+            compile("".join(cell["source"]), str(notebook), "exec")
