@@ -64,7 +64,7 @@ Once installation completes, from the repository root:
 bash infrastructure/cluster/healthcheck.sh
 ~~~
 
-Expected: master and worker containers are running, HDFS reports a live DataNode, YARN reports a running worker, Spark identifies itself as 3.5.8, and JupyterLab is reachable. The final line should read <code>CLUSTER HEALTH CHECK PASSED</code>.
+Expected: master and worker containers are running, HDFS reports a live DataNode **and safe mode is OFF** (Spark event logs must be writable), YARN reports a running worker, Spark identifies itself as 3.5.8, and JupyterLab is reachable. The final line should read <code>CLUSTER HEALTH CHECK PASSED</code>.
 
 | Web UI | Local URL |
 |---|---|
