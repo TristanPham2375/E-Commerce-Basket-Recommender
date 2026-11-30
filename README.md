@@ -62,8 +62,8 @@ All implementation files have consistent module names and matching <code>test_*.
 1. **HDFS ingestion:** Six original Instacart CSV files are uploaded to <code>/cp422/raw</code>, using [the dataset upload script](infrastructure/README.md#4-download-and-upload-instacart).
 2. **Module 2 — ETL:** Distributed PySpark validation, deduplication, joins, clean transactions, product metadata, and baskets persisted as HDFS Parquet.
 3. **Module 3 — FP-Growth:** Spark MLlib fits on *historical* <code>prior</code> baskets and mines frequent itemsets and directional rules. Model, itemsets, rules, and metrics are saved to HDFS.
-4. **Module 5 — Recommender:** Applicable rules are scored using **confidence × lift**; products already in the cart are excluded, candidates are deduplicated, and Top-K recommendations are evaluated on future orders.
-5. **Module 4 — independent MapReduce baseline:** Two genuine Hadoop Streaming/YARN jobs calculate singleton counts and frequent pairs; outputs are compared with the saved FP-Growth model. This baseline **does not serve recommendations**.
+4. **Module 4 — independent MapReduce baseline:** Two genuine Hadoop Streaming/YARN jobs calculate singleton counts and frequent pairs; outputs are compared with the saved FP-Growth model. This baseline **does not serve recommendations**.
+5. **Module 5 — Recommender:** Applicable rules are scored using **confidence × lift**; products already in the cart are excluded, candidates are deduplicated, and Top-K recommendations are evaluated on future orders.
 
 **Leakage prevention:** Historical <code>prior</code> orders alone are used for fitting. Official Instacart labeled future <code>train</code> orders are partitioned deterministically by user into validation and reserved evaluation sets. Unlabeled official <code>test</code> orders are excluded from labeled evaluation. Each eligible future basket has one deterministically chosen product hidden for recommendation evaluation.
 
@@ -145,9 +145,9 @@ docker exec spark-master bash -lc 'cd /home/myuser/myfiles/E-Commerce-Basket-Rec
 
 **Verified on the original environment:** **70/70 passed** — ETL 14, FP-Growth 11, Hadoop MapReduce 29, and Recommender 16. Fresh-image tests must be rerun after any Docker rebuild.
 
-## Interactive shopping-cart demo (Section 5.3)
+## Interactive shopping-cart demo (Section 6.3)
 
-The [integrated notebook](notebook/CP422_MarketBasket.ipynb) includes an **interactive, on-demand cart recommendation prototype** for the video demonstration. After the saved FP-Growth association rules and cleaned product catalog are available in HDFS, run the Spark initialization cell and the **first code cell in Section 5.3 once** to load the small trained rule set and catalog into Python memory. Then edit `CART_PRODUCT_IDS = [26209]` in the following cell and rerun that cell to display Top-5 recommended products, confidence, lift, score, and measured in-memory inference latency. No retraining or Spark job is needed for subsequent cart requests. [Step-by-step instructions](notebook/README.md#interactive-live-cart-demonstration-section-53).
+The [integrated notebook](notebook/CP422_MarketBasket.ipynb) includes an **interactive, on-demand cart recommendation prototype** for the video demonstration. After the saved FP-Growth association rules and cleaned product catalog are available in HDFS, run the Spark initialization cell and the **first code cell in Section 6.3 once** to load the small trained rule set and catalog into Python memory. Then edit `CART_PRODUCT_IDS = [26209]` in the following cell and rerun that cell to display Top-5 recommended products, confidence, lift, score, and measured in-memory inference latency. No retraining or Spark job is needed for subsequent cart requests. [Step-by-step instructions](notebook/README.md#interactive-live-cart-demonstration-section-63).
 
 This is a **notebook-based interactive serving prototype**, not a hosted e-commerce API or a demonstrated production real-time checkout service. Inference timing does not include initial HDFS/model loading or network overhead.
 
