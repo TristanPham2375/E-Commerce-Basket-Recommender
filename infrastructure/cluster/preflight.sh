@@ -9,7 +9,7 @@ cd "$ROOT"
 echo "=== CP422 Infrastructure Preflight ==="
 
 # 1. Check host dependencies
-for cmd in bash docker python3 openssl; do
+for cmd in bash docker python3; do
     if ! command -v "$cmd" >/dev/null 2>&1; then
         echo "[FAIL] Missing dependency: $cmd"
         exit 1
