@@ -1,0 +1,22 @@
+# Local environment and credentials
+.env
+.env.*
+!.env.example
+.password
+*.pem
+*.key
+id_rsa
+id_rsa.pub
+
+# Downloaded software archives
+hadoop-*.tar.gz
+spark-*.tgz
+*.aria2
+*.sha512
+
+# Generated Docker Compose file
+docker-compose.yml
+
+# Local output and temporary files
+*.log
+*.tmp
