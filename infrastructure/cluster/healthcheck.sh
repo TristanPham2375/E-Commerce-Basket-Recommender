@@ -35,6 +35,25 @@ fi
 
 docker exec "$MASTER" /home/myuser/hadoop/bin/hdfs dfs -ls / >/dev/null
 
+# HDFS may report a live DataNode but still refuse Spark event-log writes.
+# Do not force safe mode off: missing HDFS blocks must be recovered first.
+if ! safe_mode="$(
+    docker exec "$MASTER" /home/myuser/hadoop/bin/hdfs dfsadmin -safemode get
+)"; then
+    echo "[FAIL] Could not query HDFS safe-mode status"
+    exit 1
+fi
+
+if ! grep -Fq "Safe mode is OFF" <<< "$safe_mode"; then
+    echo "[FAIL] HDFS is still in safe mode: $safe_mode"
+    echo "Check HDFS blocks / live DataNode: docker exec $MASTER /home/myuser/hadoop/bin/hdfs dfsadmin -report"
+    echo "Check worker logs: docker logs --tail 100 $WORKER"
+    echo "Do not reformat HDFS or delete containers to bypass this."
+    exit 1
+fi
+
+echo "[OK] HDFS safe mode is OFF (Spark can create event logs)"
+
 echo "[OK] HDFS accessible with live DataNode"
 
 # 3. Verify YARN.
