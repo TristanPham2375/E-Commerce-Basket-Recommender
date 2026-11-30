@@ -1,13 +1,12 @@
-"""Member 5: recommendation serving, evaluation and end-to-end integration.
+"""Module 5: shopping-cart recommendations, evaluation, and integration.
 
-# AI assistance: google, Claude
-# Assistance: Claude helped structure the recommendation retrieval, 
-CLI/demo integration and it was all human reviewd and tested
+Consumes Module 2's persisted basket/product Parquet datasets and Module 3's
+FP-Growth association rules. Ranks product suggestions for a shopping cart,
+evaluates them against held-out items, and supports reproducible demonstrations.
 
-Consumes Member 2's basket/product Parquet output and Member 3's FP-Growth
-association rules. Turns a shopping cart into ranked product recommendations,
-measures rule quality against held-out basket items, and runs a sample
-checkout demo end to end.
+Original contributor's AI disclosure: Google and Claude were used for
+assistance; Claude helped structure recommendation retrieval and CLI/demo
+integration. The contributor reported reviewing and testing the results.
 """
 
 import argparse
