@@ -6,6 +6,7 @@ These tests run the exact mapper/reducer .py files shipped through Hadoop's
 """
 
 import math
+import importlib
 import random
 import re
 import shutil
@@ -18,6 +19,8 @@ from pathlib import Path
 import pytest
 
 MODULE_FILE = Path(__file__).resolve().parents[1] / "modules" / "member4_mapreduce_module.py"
+sys.path.insert(0, str(MODULE_FILE.parent))
+import member4_mapreduce_module as mr
 SCRIPT_SOURCE = MODULE_FILE.parent / "mapreduce_streaming"
 SCRIPT_NAMES = ("mapper1.py", "sum_reducer.py", "mapper2.py", "pair_reducer.py")
 
@@ -163,10 +166,11 @@ def test_module_config_matches_saved_fpgrowth_model():
     text = MODULE_FILE.read_text()
     assert re.search(r"^MIN_SUPPORT\s*=\s*0\.005\b", text, re.MULTILINE)
     assert re.search(r"^MIN_CONF\s*=\s*0\.10\b", text, re.MULTILINE)
+    assert re.search(r"^SAMPLE_FRACTION\s*=\s*1\.0\b", text, re.MULTILINE)
     assert "fpgrowth_support_005_conf_010" in text
-    assert 'F.col("split") == "train"' in text            # trains on prior baskets only
-    assert "math.ceil(MIN_SUPPORT * N_BASKETS)" in text    # same rule Spark FP-Growth uses
-    assert math.ceil(0.005 * 3_214_874) == 16_075          # README's training-basket count
+    assert 'F.col("split") == "train"' in text
+    assert "math.ceil(cfg.min_support * n_baskets)" in text
+    assert math.ceil(0.005 * 3_214_874) == 16_075
 
 
 def test_hadoop_streaming_scripts_are_standalone_and_versioned():
@@ -179,3 +183,93 @@ def test_hadoop_streaming_scripts_are_standalone_and_versioned():
     runner = MODULE_FILE.read_text()
     assert 'STREAMING_SOURCE_DIR = Path(__file__).resolve().parent / "mapreduce_streaming"' in runner
     assert ".write_text(r'''" not in runner
+
+
+def test_importing_runner_is_safe_and_does_not_start_spark():
+    """The runner must not launch Hadoop/Spark jobs when merely imported."""
+    snippet = (
+        "import sys; sys.path.insert(0, " + repr(str(MODULE_FILE.parent)) + "); "
+        "import member4_mapreduce_module as mr; "
+        "print(mr.MapReduceConfig().sample_fraction)"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", snippet], capture_output=True, text=True, check=True
+    )
+    assert result.stdout.strip() == "1.0"
+    assert not any(x in result.stdout for x in ("Spark", "Hadoop", "Scripts written"))
+
+
+def test_config_rejects_unsafe_paths_and_bad_inputs():
+    with pytest.raises(ValueError, match="output_root"):
+        mr.MapReduceConfig(output_root="/cp422/raw")
+    with pytest.raises(ValueError, match="output_root"):
+        mr.MapReduceConfig(output_root="/cp422/output")
+    with pytest.raises(ValueError, match="sample_fraction"):
+        mr.MapReduceConfig(sample_fraction=0)
+    with pytest.raises(ValueError, match="num_reducers"):
+        mr.MapReduceConfig(num_reducers=0)
+    with pytest.raises(ValueError, match="min_support"):
+        mr.MapReduceConfig(min_support=1.5)
+
+
+def test_runner_rejects_mismatched_export_without_running_commands(monkeypatch):
+    def unexpected(*args, **kwargs):
+        raise AssertionError("Hadoop command should not be invoked")
+    monkeypatch.setattr(mr, "_run_command", unexpected)
+    cfg = mr.MapReduceConfig()
+    with pytest.raises(ValueError, match="support threshold"):
+        mr.run_hadoop_streaming(
+            {"baskets": 100, "min_count": 99,
+             "sample_fraction": 1.0, "input_path": cfg.input_path}, cfg
+        )
+
+
+def test_runner_builds_two_real_hadoop_commands(monkeypatch, tmp_path):
+    """Validate the streaming command wiring without requiring a live YARN job."""
+    cfg = mr.MapReduceConfig(work_dir=str(tmp_path))
+    commands = []
+
+    def mock_command(command, cwd=None):
+        commands.append(list(command))
+        if "-getmerge" in command:
+            (tmp_path / "item_counts.tsv").write_text(
+                "__BASKETS__\t100\n1\t20\n2\t10\n"
+            )
+        return 1.25, ""
+
+    monkeypatch.setattr(mr, "_run_command", mock_command)
+    monkeypatch.setattr(mr, "_streaming_jar", lambda: "/opt/hadoop/hadoop-streaming.jar")
+    metadata = {
+        "baskets": 100, "min_count": 1,
+        "sample_fraction": 1.0, "input_path": cfg.input_path
+    }
+
+    result = mr.run_hadoop_streaming(metadata, config=cfg)
+    hadoop_jobs = [cmd for cmd in commands if cmd[:2] == ["hadoop", "jar"]]
+    assert len(hadoop_jobs) == 2
+    assert "mapper1.py,sum_reducer.py" in hadoop_jobs[0]
+    assert "mapper2.py,sum_reducer.py,pair_reducer.py,item_counts.tsv" in hadoop_jobs[1]
+    assert result["frequent_items"] == 2
+    assert result["total_mining_seconds"] == pytest.approx(2.5)
+    assert result["stage1_path"] == "/cp422/output/mapreduce/stage1_items"
+    assert result["stage2_path"] == "/cp422/output/mapreduce/stage2_pairs"
+    assert (tmp_path / "mapper1.py").is_file()
+    assert (tmp_path / "pair_reducer.py").is_file()
+
+
+def test_runner_rejects_wrong_hadoop_basket_count(monkeypatch, tmp_path):
+    cfg = mr.MapReduceConfig(work_dir=str(tmp_path))
+    def mock_command(command, cwd=None):
+        if "-getmerge" in command:
+            (tmp_path / "item_counts.tsv").write_text(
+                "__BASKETS__\t99\n1\t20\n"
+            )
+        return 0.1, ""
+    monkeypatch.setattr(mr, "_run_command", mock_command)
+    monkeypatch.setattr(mr, "_streaming_jar", lambda: "streaming.jar")
+    metadata = {
+        "baskets": 100, "min_count": 1,
+        "sample_fraction": 1.0, "input_path": cfg.input_path
+    }
+    with pytest.raises(ValueError, match="basket count"):
+        mr.run_hadoop_streaming(metadata, config=cfg)
