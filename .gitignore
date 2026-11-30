@@ -26,6 +26,9 @@ __pycache__/
 .coverage
 htmlcov/
 
+# Avoid accidental staging of an unrelated root-level Git fetch log
+/FETCH_HEAD
+
 # Local OS/editor noise
 .DS_Store
 Thumbs.db
