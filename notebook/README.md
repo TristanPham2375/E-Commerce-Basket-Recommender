@@ -75,3 +75,18 @@ The original development environment passed **70/70 tests**: ETL 14, FP-Growth 1
 - A complete fresh-device installation and notebook rebuild (especially on Apple Silicon) still need execution evidence.
 - Keep raw datasets, model HDFS data, and generated artifacts out of Git.
 - This notebook is executable technical evidence. The course report and analysis must be authored independently by the team under the instructor's guidance.
+
+## Interactive live-cart demonstration (Section 5.3)
+
+The integrated notebook now includes a **read-only, on-demand shopping-cart prototype** immediately after Module 5. It uses the exact association-rule ranking policy as `modules/recommender.py`, but loads the small rules table and product catalog into Python memory once to avoid a Spark action for every cart request.
+
+For a quick demonstration **on a cluster where the model and ETL outputs are already saved in HDFS**:
+
+1. Open the main notebook in the **Docker-hosted JupyterLab kernel**.
+2. Run the first Spark/YARN setup code cell in Section 0 (it performs a `spark.range(1000).count()` smoke test).
+3. Run the first code cell in **Section 5.3** once; it reads `hdfs://spark-master:9000/cp422/models/fpgrowth_support_005_conf_010/association_rules` and `/cp422/processed/etl/products` into memory.
+4. Edit `CART_PRODUCT_IDS = [26209]` in the second code cell of Section 5.3, and rerun **only that cell** to see named Top-5 recommendations and measured in-memory request time. Use an ID from the displayed product catalog for other carts. Empty-result carts are valid when no rules apply.
+
+No model retraining, HDFS writes, external packages beyond the Docker image, or MapReduce work is triggered by these cart requests. Inference timing excludes the initial HDFS loading and is **not a benchmark of production checkout API response latency**. For a full fresh-environment reproduction, complete the earlier ETL/model-building sections first.
+
+**Version note:** The previously executed demonstration notebook in `submission/` may show saved outputs from an earlier notebook version; run the new Section 5.3 in the current master notebook to produce its live outputs.
