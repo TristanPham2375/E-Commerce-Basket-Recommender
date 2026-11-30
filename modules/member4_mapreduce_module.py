@@ -157,6 +157,31 @@ def _copy_scripts(work_dir):
     return directory
 
 
+def _hadoop_bin(name):
+    """Resolve Hadoop commands via HADOOP_HOME rather than relying on PATH.
+
+    Docker/Jupyter shells may have HADOOP_HOME set without adding its bin/
+    directory to PATH. A system-installed Hadoop without HADOOP_HOME remains
+    supported through shutil.which().
+    """
+    if name not in ("hadoop", "hdfs"):
+        raise ValueError(f"Unsupported Hadoop executable: {name}")
+    hadoop_home = os.environ.get("HADOOP_HOME")
+    if hadoop_home:
+        executable = Path(hadoop_home) / "bin" / name
+        if not executable.is_file():
+            raise FileNotFoundError(
+                f"Hadoop executable missing: {executable}"
+            )
+        return str(executable)
+    executable = shutil.which(name)
+    if executable is None:
+        raise FileNotFoundError(
+            f"Cannot find {name}; set HADOOP_HOME or add Hadoop bin/ to PATH"
+        )
+    return executable
+
+
 def _streaming_jar():
     hadoop_home = os.environ.get("HADOOP_HOME", "/opt/hadoop")
     jars = sorted(glob.glob(
@@ -190,9 +215,9 @@ def run_hadoop_streaming(export_metadata, config=None):
     work = _copy_scripts(cfg.work_dir)
     jar = _streaming_jar()
     for output in (cfg.stage1_path, cfg.stage2_path):
-        _run_command(["hdfs", "dfs", "-rm", "-r", "-f", output])
+        _run_command([_hadoop_bin("hdfs"), "dfs", "-rm", "-r", "-f", output])
 
-    cmd_prefix = ["hadoop", "jar", jar]
+    cmd_prefix = [_hadoop_bin("hadoop"), "jar", jar]
     stage1 = cmd_prefix + [
         "-D", "mapreduce.job.name=cp422_stage1_items",
         "-D", f"mapreduce.job.reduces={cfg.num_reducers}",
@@ -208,7 +233,7 @@ def run_hadoop_streaming(export_metadata, config=None):
     counts_file.unlink(missing_ok=True)
     (work / ".item_counts.tsv.crc").unlink(missing_ok=True)
     _run_command([
-        "hdfs", "dfs", "-getmerge", cfg.stage1_path, "item_counts.tsv"
+        _hadoop_bin("hdfs"), "dfs", "-getmerge", cfg.stage1_path, "item_counts.tsv"
     ], cwd=work)
 
     # A stage missing/shuffling the special basket count would produce
