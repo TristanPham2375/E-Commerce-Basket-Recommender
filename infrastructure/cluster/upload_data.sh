@@ -52,7 +52,7 @@ for filename in "${FILES[@]}"; do
     target="$HDFS_DIR/$filename"
     temporary="$HDFS_DIR/.${filename}.uploading"
 
-    local_size="$(stat -c '%s' "$local_file")"
+    local_size="$(python3 -c 'import os, sys; print(os.path.getsize(sys.argv[1]))' "$local_file")"
 
     # Avoid re-uploading previously completed datasets.
     if docker exec "$CONTAINER" /home/myuser/hadoop/bin/hdfs dfs -test -e "$target"; then
