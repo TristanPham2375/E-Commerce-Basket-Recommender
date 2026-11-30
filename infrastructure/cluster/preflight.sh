@@ -51,8 +51,8 @@ for file in \
     "$REPO/notebook/CP422_MarketBasket.ipynb" \
     "$REPO/modules/etl.py" \
     "$REPO/modules/fpgrowth.py" \
-    "$REPO/modules/member4_mapreduce_module.py" \
-    "$REPO/modules/member5_recommender.py" \
+    "$REPO/modules/mapreduce.py" \
+    "$REPO/modules/recommender.py" \
     config_files/hadoop/core-site.xml \
     config_files/hadoop/hdfs-site.xml \
     config_files/hadoop/yarn-site.xml \

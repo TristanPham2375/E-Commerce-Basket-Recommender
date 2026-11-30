@@ -18,9 +18,9 @@ from pathlib import Path
 
 import pytest
 
-MODULE_FILE = Path(__file__).resolve().parents[1] / "modules" / "member4_mapreduce_module.py"
+MODULE_FILE = Path(__file__).resolve().parents[1] / "modules" / "mapreduce.py"
 sys.path.insert(0, str(MODULE_FILE.parent))
-import member4_mapreduce_module as mr
+import mapreduce as mr
 SCRIPT_SOURCE = MODULE_FILE.parent / "mapreduce_streaming"
 SCRIPT_NAMES = ("mapper1.py", "sum_reducer.py", "mapper2.py", "pair_reducer.py")
 
@@ -189,7 +189,7 @@ def test_importing_runner_is_safe_and_does_not_start_spark():
     """The runner must not launch Hadoop/Spark jobs when merely imported."""
     snippet = (
         "import sys; sys.path.insert(0, " + repr(str(MODULE_FILE.parent)) + "); "
-        "import member4_mapreduce_module as mr; "
+        "import mapreduce as mr; "
         "print(mr.MapReduceConfig().sample_fraction)"
     )
     result = subprocess.run(

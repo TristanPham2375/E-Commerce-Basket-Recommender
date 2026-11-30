@@ -1,4 +1,4 @@
-"""Member 5 ranking and evaluation tests, verified with Spark 3.5.8."""
+"""Recommendation ranking and evaluation tests, verified with Spark 3.5.8."""
 
 import sys
 from pathlib import Path
@@ -7,7 +7,7 @@ import pytest
 from pyspark.sql import SparkSession
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "modules"))
-from member5_recommender import evaluate, load_baskets, recommend, qualitative_samples
+from recommender import evaluate, load_baskets, recommend, qualitative_samples
 from fpgrowth import evaluation_probes
 
 
@@ -15,7 +15,7 @@ from fpgrowth import evaluation_probes
 def spark():
     session = (
         SparkSession.builder.master("local[2]")
-        .appName("CP422-Member5-Tests")
+        .appName("CP422-Recommender-Tests")
         .config("spark.sql.shuffle.partitions", "2")
         .config("spark.ui.enabled", "false")
         .getOrCreate()

@@ -11,8 +11,8 @@ A distributed market-basket mining project using Instacart data, Hadoop HDFS, Ha
 1. **HDFS raw data:** Six original Instacart CSV files under `hdfs://spark-master:9000/cp422/raw`.
 2. **Module 2 — ETL:** `modules/etl.py` validates, joins and deduplicates raw records, writing transactions, product metadata, shopping baskets and metrics to HDFS.
 3. **Module 3 — FP-Growth:** `modules/fpgrowth.py` trains on historical `prior` baskets, mines directional association rules, measures validation coverage and unranked hold-one-item-out hit rate, and saves the model plus supporting artifacts.
-4. **Module 4 — MapReduce baseline:** `modules/member4_mapreduce_module.py` with four scripts in `modules/mapreduce_streaming/` executes Hadoop Streaming singleton and frequent-pair mining on YARN. It compares its pair counts and rules against the saved FP-Growth model using the same full training split. *It is not a dependency of Module 5 recommendation serving.*
-5. **Module 5 — Recommendation/evaluation:** `modules/member5_recommender.py` builds on the teammate contribution. It now accepts integer-ID FP-Growth rules, ranks candidates by confidence × lift, evaluates HitRate@K / Recall@K and both cart/catalog coverage against Module 3's deterministic future-basket holdout, and produces real grocery examples. **Full-data validation and reserved evaluation have been executed successfully on Spark 3.5.8.**
+4. **Module 4 — MapReduce baseline:** `modules/mapreduce.py` with four scripts in `modules/mapreduce_streaming/` executes Hadoop Streaming singleton and frequent-pair mining on YARN. It compares its pair counts and rules against the saved FP-Growth model using the same full training split. *It is not a dependency of Module 5 recommendation serving.*
+5. **Module 5 — Recommendation/evaluation:** `modules/recommender.py` builds on the teammate contribution. It now accepts integer-ID FP-Growth rules, ranks candidates by confidence × lift, evaluates HitRate@K / Recall@K and both cart/catalog coverage against Module 3's deterministic future-basket holdout, and produces real grocery examples. **Full-data validation and reserved evaluation have been executed successfully on Spark 3.5.8.**
 
 The master notebook, `notebook/CP422_MarketBasket.ipynb`, now integrates Modules 1–5, including controlled stop/restart of Spark around the Hadoop Streaming baseline. The newly added Module 4 notebook section still requires a local smoke test after pulling this branch.
 
@@ -21,14 +21,14 @@ The master notebook, `notebook/CP422_MarketBasket.ipynb`, now integrates Modules
 ```text
 modules/etl.py                  Validated distributed data preparation
 modules/fpgrowth.py             Validated FP-Growth and basic validation
-modules/member5_recommender.py  Ranked serving, evaluation and sampling (tested)
-modules/member4_mapreduce_module.py  MapReduce orchestration, parity and benchmark persistence
+modules/recommender.py  Ranked serving, evaluation and sampling (tested)
+modules/mapreduce.py  MapReduce orchestration, parity and benchmark persistence
 modules/mapreduce_streaming/   Checked-in Hadoop Streaming mapper/reducer scripts
 notebook/CP422_MarketBasket.ipynb  Main runnable notebook (Modules 1–5)
-tests/test_mapreduce_baseline.py  Module 4 mapper/reducer, orchestration, parity and notebook tests
+tests/test_mapreduce.py  Module 4 mapper/reducer, orchestration, parity and notebook tests
 tests/test_etl.py               Module 2 correctness tests
 tests/test_fpgrowth.py          Module 3 correctness tests
-tests/test_member5_recommender.py  Module 5 teammate unit tests
+tests/test_recommender.py  Module 5 recommendation and evaluation tests
 infrastructure/                Placeholder pending packaging of Docker setup
 requirements.txt               Python 3 / Spark local test dependencies
 ```
