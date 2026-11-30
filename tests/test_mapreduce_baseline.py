@@ -1,14 +1,14 @@
 # Unit and regression tests for Module 4's Hadoop Streaming mapper/reducer scripts.
-"""Verify the two-stage MapReduce Apriori baseline WITHOUT needing Hadoop or Spark.
+"""Verify the versioned Hadoop Streaming scripts without requiring Hadoop.
 
-The scripts are extracted from modules/member4_mapreduce_module.py (where they are
-written to disk by the notebook), then run as real subprocesses, with a Python sort
-standing in for Hadoop's shuffle/sort phase between mapper and reducer.
+These tests run the exact mapper/reducer .py files shipped through Hadoop's
+-files option. A Python sort simulates the shuffle/sort stage.
 """
 
 import math
 import random
 import re
+import shutil
 import subprocess
 import sys
 from collections import Counter
@@ -18,19 +18,18 @@ from pathlib import Path
 import pytest
 
 MODULE_FILE = Path(__file__).resolve().parents[1] / "modules" / "member4_mapreduce_module.py"
-SCRIPT_PATTERN = re.compile(
-    r"\(SCRIPT_DIR / \"(\w+\.py)\"\)\.write_text\(r'''(.*?)'''\)", re.DOTALL
-)
+SCRIPT_SOURCE = MODULE_FILE.parent / "mapreduce_streaming"
+SCRIPT_NAMES = ("mapper1.py", "sum_reducer.py", "mapper2.py", "pair_reducer.py")
 
 
 @pytest.fixture(scope="module")
 def work(tmp_path_factory):
-    """Write the module's embedded scripts into a temp dir and return it."""
-    scripts = dict(SCRIPT_PATTERN.findall(MODULE_FILE.read_text()))
-    assert set(scripts) == {"mapper1.py", "sum_reducer.py", "mapper2.py", "pair_reducer.py"}
+    """Copy real repository scripts into an isolated local test workdir."""
     directory = tmp_path_factory.mktemp("mr")
-    for name, body in scripts.items():
-        (directory / name).write_text(body)
+    for name in SCRIPT_NAMES:
+        source = SCRIPT_SOURCE / name
+        assert source.is_file(), f"Missing checked-in Hadoop script: {source}"
+        shutil.copyfile(source, directory / name)
     return directory
 
 
@@ -168,3 +167,15 @@ def test_module_config_matches_saved_fpgrowth_model():
     assert 'F.col("split") == "train"' in text            # trains on prior baskets only
     assert "math.ceil(MIN_SUPPORT * N_BASKETS)" in text    # same rule Spark FP-Growth uses
     assert math.ceil(0.005 * 3_214_874) == 16_075          # README's training-basket count
+
+
+def test_hadoop_streaming_scripts_are_standalone_and_versioned():
+    assert {p.name for p in SCRIPT_SOURCE.glob("*.py")} == set(SCRIPT_NAMES)
+    for name in SCRIPT_NAMES:
+        content = (SCRIPT_SOURCE / name).read_text()
+        assert content.startswith("#!/usr/bin/env python3")
+        assert "import sys" in content
+    # The runner must source these files rather than embedding duplicate code.
+    runner = MODULE_FILE.read_text()
+    assert 'STREAMING_SOURCE_DIR = Path(__file__).resolve().parent / "mapreduce_streaming"' in runner
+    assert ".write_text(r'''" not in runner
