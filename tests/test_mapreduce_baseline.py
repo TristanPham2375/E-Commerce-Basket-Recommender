@@ -364,3 +364,75 @@ def test_hadoop_binary_resolves_HADOOP_HOME_without_path(monkeypatch, tmp_path):
     assert mr._hadoop_bin("hdfs") == str(home / "bin" / "hdfs")
     with pytest.raises(ValueError, match="Unsupported"):
         mr._hadoop_bin("yarn")
+
+
+# --------------------------------------------- persisted, scoped benchmarking
+def test_finalize_benchmark_record_preserves_source_and_measured_scopes():
+    source = {
+        "training_baskets": 3_214_874,
+        "counts_and_metrics_verified": True,
+        "rule_sets_identical": True,
+        "hadoop_two_stage_mining_seconds": 67.26,
+        "fpgrowth_fit_seconds": None,
+    }
+    result = mr.finalize_benchmark_record(source, 16.3, 307.97)
+    assert source["fpgrowth_fit_seconds"] is None
+    assert result["fpgrowth_fit_seconds"] == pytest.approx(16.3)
+    assert result["fpgrowth_fit_plus_materialization_seconds"] == pytest.approx(307.97)
+    assert result["fpgrowth_materialization_extra_seconds"] == pytest.approx(291.67)
+    assert result["hadoop_two_stage_mining_seconds"] == pytest.approx(67.26)
+    assert "freqItemsets.count()" in result["measurement_scope"]["fpgrowth_fit_plus_materialization_seconds"]
+
+
+def test_finalize_benchmark_rejects_unverified_or_invalid_measurements():
+    with pytest.raises(ValueError, match="parity"):
+        mr.finalize_benchmark_record(
+            {"counts_and_metrics_verified": False, "rule_sets_identical": True},
+            1.0, 2.0
+        )
+    verified = {"counts_and_metrics_verified": True, "rule_sets_identical": True}
+    for fitting, cumulative in ((-1, 2), (3, 2), (float("nan"), 4), (2, float("inf"))):
+        with pytest.raises(ValueError, match="Invalid FP-Growth timings"):
+            mr.finalize_benchmark_record(verified, fitting, cumulative)
+
+
+def test_save_benchmark_record_uses_dedicated_hdfs_root():
+    class FakeWriter:
+        def __init__(self):
+            self.path = None
+        def mode(self, value):
+            assert value == "overwrite"
+            return self
+        def text(self, path):
+            self.path = path
+
+    class FakeFrame:
+        def __init__(self):
+            self.write = FakeWriter()
+        def coalesce(self, n):
+            assert n == 1
+            return self
+
+    class FakeSpark:
+        def __init__(self):
+            self.frame = None
+        def createDataFrame(self, rows, cols):
+            import json
+            assert cols == ["value"]
+            parsed = json.loads(rows[0][0])
+            assert parsed["fpgrowth_fit_seconds"] == 16.3
+            self.frame = FakeFrame()
+            return self.frame
+
+    spark = FakeSpark()
+    verified = mr.finalize_benchmark_record(
+        {"counts_and_metrics_verified": True, "rule_sets_identical": True,
+         "hadoop_two_stage_mining_seconds": 67.26}, 16.3, 307.97
+    )
+    path = mr.save_benchmark_record(
+        spark, verified, mr.MapReduceConfig(output_root="/cp422/output/mapreduce/full")
+    )
+    assert path == "hdfs://spark-master:9000/cp422/output/mapreduce/full/benchmark_metrics"
+    assert spark.frame.write.path == path
+    with pytest.raises(ValueError, match="full training"):
+        mr.save_benchmark_record(spark, verified, mr.MapReduceConfig(sample_fraction=0.01))
