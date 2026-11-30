@@ -5,20 +5,15 @@
 
 ## For the marker: choose the correct notebook
 
-**1. Updated saved-artifact demonstration (recommended to inspect first):**
+**To inspect recorded outputs and the current interactive live-cart code:**
 [submission/CP422_MarketBasket_Executed_Demo.ipynb](submission/CP422_MarketBasket_Executed_Demo.ipynb)
 
-This is the **current, reordered 18-code-cell notebook** with the Section **6.3 interactive shopping-cart demonstration**. Its rebuild switches for ETL, FP-Growth and Hadoop are set to `False` to reuse previously saved HDFS artifacts. **15 cells retain outputs from the earlier verified run only because their source code matches exactly.** Three cells—the refreshed Module 5 loading cell and both new live-cart code cells—have **no saved outputs yet**. Consequently, this notebook has **not been rerun end-to-end in its current form**. Run those cells against the cluster to regenerate evidence. Old execution counts may be nonsequential after reordering.
+This is the **current 18-code-cell notebook** with Module 4 before Module 5 and Section **6.3 interactive live-cart demonstration**. The ETL, FP-Growth training, and Hadoop rerun switches are set to `False` to reuse previously saved HDFS artifacts. **15 code cells have retained outputs** from an earlier verified run where their code matches exactly. Three cells—the updated Module 5 data-loading cell and both new live-cart cells—have **not been executed yet**. The notebook has therefore **not been rerun end-to-end in its current version**. Execute those cells against a healthy cluster to record their outputs.
 
-**2. Complete historical execution snapshot:**
-[submission/CP422_MarketBasket_Historical_Executed.ipynb](submission/CP422_MarketBasket_Historical_Executed.ipynb)
-
-This is the unchanged earlier notebook with saved outputs for **all 16 code cells** and no recorded execution errors. The saved-artifact demonstration loaded previously produced HDFS results and did **not** retrain the entire dataset. It predates the Module 4/5 reordering and the new live-cart feature.
-
-**3. Full source notebook for a clean rebuild:**
+**To rebuild the full project from original Instacart CSV files:**
 [notebook/CP422_MarketBasket.ipynb](notebook/CP422_MarketBasket.ipynb)
 
-This is the final **35-cell / 18-code-cell** source notebook, with Module 4 before Module 5 and Section 6.3 included. Its four switches (`RUN_ETL`, `RUN_FP_TRAINING`, `RUN_M4_HADOOP`, `RUN_M5_EVALUATION`) are set to `True` for a full rebuild and its code outputs are cleared. Run it in Docker-hosted JupyterLab after setting up HDFS/YARN/Spark and uploading the six raw Instacart CSVs.
+This is the final **35-cell / 18-code-cell** source notebook. Its four switches (`RUN_ETL`, `RUN_FP_TRAINING`, `RUN_M4_HADOOP`, `RUN_M5_EVALUATION`) are set to `True` for a full rebuild, and its outputs are intentionally blank. Run it in Docker-hosted JupyterLab after setting up HDFS/YARN/Spark and uploading the six raw Instacart CSVs.
 
 ## How to run the project
 
@@ -43,7 +38,7 @@ This is the final **35-cell / 18-code-cell** source notebook, with Module 4 befo
 ## Notes for reproduction and grading
 
 - The repository/ZIP does **not** include Kaggle's large raw CSVs, downloaded Hadoop/Spark tarballs, Docker images, or a live HDFS filesystem. These are obtained/rebuilt using the infrastructure instructions.
-- The updated 18-code-cell submission demo contains the Module 4/5 reordering and Section 6.3, but three changed/new cells have not yet been executed. The fully recorded 16-cell historical notebook is retained separately; neither represents a fresh full-data retraining run. For a full rebuild, use the runnable source notebook.
+- The updated 18-code-cell submission demo contains the Module 4/5 reordering and Section 6.3, but three changed/new cells have not yet been executed. Its preserved outputs come from an earlier saved-artifact run, not a fresh full-data retraining run. For a full rebuild, use the runnable source notebook.
 - The professor's requirement to demonstrate execution still applies; preserved notebook outputs do not replace any requested live demonstration.
 - The third-party Hadoop/Spark Docker infrastructure is attributed in the repository and the team report should also acknowledge it.
 - The academic project report is separately written by the group; generative AI is not used to draft that report under the instructor's direction.
