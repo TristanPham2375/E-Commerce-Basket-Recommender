@@ -273,3 +273,78 @@ def test_runner_rejects_wrong_hadoop_basket_count(monkeypatch, tmp_path):
     }
     with pytest.raises(ValueError, match="basket count"):
         mr.run_hadoop_streaming(metadata, config=cfg)
+
+
+# --------------------------------------------------------- FP-Growth benchmark parity
+@pytest.fixture
+def matching_pair_records():
+    # Six baskets: singleton counts = 4/4, frequent pair count = 3.
+    # Support = 0.5, confidence = 0.75 both ways, lift = 1.125.
+    mr_rows = [{
+        "item_a": "1", "item_b": "2", "pair_count": 3,
+        "support": 0.5, "conf_a_to_b": 0.75,
+        "conf_b_to_a": 0.75, "lift": 1.125,
+    }]
+    itemsets = [
+        {"items": [1], "freq": 4},
+        {"items": [2], "freq": 4},
+        {"items": [1, 2], "freq": 3},
+    ]
+    rules = [
+        {"antecedent": [1], "consequent": [2]},
+        {"antecedent": [2], "consequent": [1]},
+    ]
+    return mr_rows, itemsets, rules
+
+
+def test_exact_pair_parity_with_fpgrowth(matching_pair_records):
+    rows, itemsets, rules = matching_pair_records
+    result = mr.compare_pair_records(rows, itemsets, rules, 6)
+    assert result["mapreduce_frequent_pairs"] == 1
+    assert result["fpgrowth_frequent_pairs"] == 1
+    assert result["shared_frequent_pairs"] == 1
+    assert result["pair_jaccard"] == 1.0
+    assert result["mapreduce_one_to_one_rules"] == 2
+    assert result["rule_sets_identical"] is True
+    assert result["counts_and_metrics_verified"] is True
+
+
+def test_pair_parity_rejects_wrong_counts(matching_pair_records):
+    rows, itemsets, rules = matching_pair_records
+    rows[0]["pair_count"] = 2
+    with pytest.raises(ValueError, match="Incorrect Hadoop"):
+        mr.compare_pair_records(rows, itemsets, rules, 6)
+
+
+def test_pair_parity_rejects_missing_frequent_pairs(matching_pair_records):
+    rows, itemsets, rules = matching_pair_records
+    itemsets.append({"items": [3], "freq": 4})
+    itemsets.append({"items": [1, 3], "freq": 3})
+    with pytest.raises(ValueError, match="frequent-pair mismatch"):
+        mr.compare_pair_records(rows, itemsets, rules, 6)
+
+
+def test_pair_parity_rejects_inaccurate_lift(matching_pair_records):
+    rows, itemsets, rules = matching_pair_records
+    rows[0]["lift"] = 5.0
+    with pytest.raises(ValueError, match="Incorrect Hadoop lift"):
+        mr.compare_pair_records(rows, itemsets, rules, 6)
+
+
+def test_pair_parity_rejects_missing_directional_rule(matching_pair_records):
+    rows, itemsets, rules = matching_pair_records
+    with pytest.raises(ValueError, match="directional rule mismatch"):
+        mr.compare_pair_records(rows, itemsets, rules[:1], 6)
+
+
+def test_full_data_compare_rejects_sampled_dry_run():
+    cfg = mr.MapReduceConfig(sample_fraction=0.1)
+    with pytest.raises(ValueError, match="sampled Hadoop run"):
+        mr.compare_saved_fpgrowth(None, cfg)
+
+
+def test_config_rejects_parent_path_traversal():
+    for path in ("/cp422/output/../raw", "/cp422/output/jobs/../../raw"):
+        with pytest.raises(ValueError, match="output_root"):
+            mr.MapReduceConfig(output_root=path)
+
