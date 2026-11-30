@@ -1,212 +1,254 @@
-# =====================================================================
-# Member 4 - Hadoop MapReduce Apriori-style Baseline & Benchmarking
-# Each "# %%" block is one notebook cell. Paste them in order into the
-# "Hadoop MapReduce Apriori Baseline" section of the master notebook.
-# =====================================================================
+"""Module 4: two-stage Hadoop Streaming Apriori-style frequent-pair baseline.
 
-# %% [markdown]
-# ## 7. Hadoop MapReduce Apriori Baseline
-# Two-stage Hadoop Streaming pipeline (Python mapper/reducer):
-# - **Stage 1:** count single items (support counts) + total basket count N
-# - **Stage 2:** count frequent item *pairs* (only items that passed Stage 1,
-#   the Apriori pruning step) and compute support, confidence, lift.
+Adapted from the team's original MapReduce implementation. The four mapper/
+reducer programs remain in modules/mapreduce_streaming/ and are shipped to YARN
+with Hadoop Streaming's -files argument.
 
-# %%
-# ==================================
-# MapReduce Config
-# ==================================
-import os, math, time, subprocess, glob
+IMPORTING THIS MODULE DOES NOT start Spark, mutate HDFS, create local files,
+or stop any Spark session. Call the stages explicitly from the master notebook.
+"""
+
+from dataclasses import dataclass
+import glob
+import math
+import os
 from pathlib import Path
-from pyspark.sql import SparkSession
-try:
-    spark
-except NameError:   # running outside the master notebook
-    spark = SparkSession.builder.appName("cp422-mr-baseline").getOrCreate()
-
-MIN_SUPPORT      = 0.005     # identical to the saved FP-Growth model (0.5% support)
-MIN_CONF         = 0.10      # identical to the saved FP-Growth model (10% confidence)
-SAMPLE_FRACTION  = 0.1       # 0.1 = quick dry run (counts will NOT match FP-Growth); change to 1.0 for the real run
-NUM_REDUCERS     = 2
-
-HDFS             = "hdfs://spark-master:9000"
-BASKETS_PARQUET  = HDFS + "/cp422/processed/etl/baskets"                         # Module 2 output, partitioned by split
-MODEL_ROOT       = HDFS + "/cp422/models/fpgrowth_support_005_conf_010"          # Module 3 saved artifacts
-MR_INPUT         = "/cp422/processed/baskets_txt"
-MR_STAGE1_OUT    = "/cp422/output/mr_stage1_items"
-MR_STAGE2_OUT    = "/cp422/output/mr_stage2_pairs"
-
-SCRIPT_DIR = Path(os.environ.get("MR_SCRIPT_DIR", "/home/myuser/mr_scripts"))
-SCRIPT_DIR.mkdir(parents=True, exist_ok=True)
-
-
-def sh(cmd, cwd=None, check=True):
-    """Run a shell command, print its tail, return (seconds, stdout+stderr)."""
-    t0 = time.time()
-    r = subprocess.run(cmd, shell=True, cwd=cwd, capture_output=True, text=True, executable="/bin/bash")
-    out = (r.stdout or "") + (r.stderr or "")
-    dt = time.time() - t0
-    if check and r.returncode != 0:
-        print(out[-3000:])
-        raise RuntimeError(f"Command failed ({r.returncode}): {cmd[:120]}")
-    return dt, out
-
-# %%
-# ==================================
-# Write mapper / reducer scripts
-# ==================================
-# Keep the mapper/reducer code in Git as ordinary source files; Hadoop's
-# -files option packages these exact scripts to executors during each job.
-# The runtime work directory holds only temporary copies and item_counts.tsv.
 import shutil
-STREAMING_SOURCE_DIR = Path(__file__).resolve().parent / "mapreduce_streaming"
-for script_name in ("mapper1.py", "sum_reducer.py", "mapper2.py", "pair_reducer.py"):
-    source = STREAMING_SOURCE_DIR / script_name
-    if not source.is_file():
-        raise FileNotFoundError(f"Missing Hadoop Streaming script: {source}")
-    target = SCRIPT_DIR / script_name
-    if source.resolve() != target.resolve():
-        shutil.copyfile(source, target)
-print("Scripts written to", SCRIPT_DIR)
+import subprocess
+import time
 
-# %%
-# ==================================
-# Export baskets from Parquet -> text for Hadoop Streaming
-# format: order_id <TAB> product_id,product_id,...
-# ==================================
 from pyspark.sql import functions as F
 
-# Same data FP-Growth was fitted on: ONLY historical 'prior' baskets (split == 'train')
-baskets = spark.read.parquet(BASKETS_PARQUET).filter(F.col("split") == "train")
-if SAMPLE_FRACTION < 1.0:
-    baskets = baskets.sample(False, SAMPLE_FRACTION, seed=42)
 
-lines = baskets.select(
-    F.concat_ws("\t",
-                F.col("order_id").cast("string"),
-                F.concat_ws(",", F.array_distinct(F.col("items")).cast("array<string>"))
-    ).alias("value")
-)
-lines.write.mode("overwrite").text("hdfs://spark-master:9000" + MR_INPUT)
-N_BASKETS = baskets.count()
-MIN_COUNT = math.ceil(MIN_SUPPORT * N_BASKETS)   # same rule Spark FP-Growth uses
-print(f"Baskets: {N_BASKETS:,} | minSupport={MIN_SUPPORT} -> min count {MIN_COUNT:,}")
+# Match the saved final Module 3 model, not its earlier tuning experiments.
+MIN_SUPPORT = 0.005
+MIN_CONF = 0.10
+SAMPLE_FRACTION = 1.0  # Full training split by default; 0.1 is a *dry run only*.
+NUM_REDUCERS = 2
 
-# %%
-# ==================================
-# Free YARN memory: an open Spark session keeps containers reserved on the single 8 GB worker,
-# which can leave the MapReduce jobs stuck in ACCEPTED state. Restarted again before loading results.
-# ==================================
-spark.stop()
+HDFS = "hdfs://spark-master:9000"
+BASKETS_PARQUET = HDFS + "/cp422/processed/etl/baskets"
+MODEL_ROOT = HDFS + "/cp422/models/fpgrowth_support_005_conf_010"
+# Our dedicated directory: safe to replace without touching raw/ETL/model data.
+MR_OUTPUT_ROOT = "/cp422/output/mapreduce"
 
-# %%
-# ==================================
-# Stage 1: frequent single items
-# ==================================
-STREAM_JAR = glob.glob(os.environ.get("HADOOP_HOME", "/opt/hadoop") +
-                       "/share/hadoop/tools/lib/hadoop-streaming-*.jar")[0]
+STREAMING_SOURCE_DIR = Path(__file__).resolve().parent / "mapreduce_streaming"
+STREAMING_SCRIPTS = ("mapper1.py", "sum_reducer.py", "mapper2.py", "pair_reducer.py")
 
-sh(f"hdfs dfs -rm -r -f {MR_STAGE1_OUT}", check=False)
-stage1_cmd = f"""hadoop jar {STREAM_JAR} \
-  -D mapreduce.job.name=cp422_stage1_items \
-  -D mapreduce.job.reduces={NUM_REDUCERS} \
-  -files mapper1.py,sum_reducer.py \
-  -mapper "python3 mapper1.py" \
-  -combiner "python3 sum_reducer.py 0" \
-  -reducer "python3 sum_reducer.py {MIN_COUNT}" \
-  -input {MR_INPUT} -output {MR_STAGE1_OUT}"""
-stage1_sec, _ = sh(stage1_cmd, cwd=SCRIPT_DIR)
-print(f"Stage 1 runtime: {stage1_sec:.1f}s")
 
-# pull Stage 1 result locally so Stage 2 can ship it to every task (distributed cache)
-sh(f"rm -f item_counts.tsv .item_counts.tsv.crc && hdfs dfs -getmerge {MR_STAGE1_OUT} item_counts.tsv", cwd=SCRIPT_DIR)
-print(sh("wc -l item_counts.tsv && head -5 item_counts.tsv", cwd=SCRIPT_DIR)[1])
+@dataclass(frozen=True)
+class MapReduceConfig:
+    """Parameters and I/O roots shared by the export and Hadoop stages."""
 
-# %%
-# ==================================
-# Stage 2: frequent pairs + support / confidence / lift
-# ==================================
-sh(f"hdfs dfs -rm -r -f {MR_STAGE2_OUT}", check=False)
-stage2_cmd = f"""hadoop jar {STREAM_JAR} \
-  -D mapreduce.job.name=cp422_stage2_pairs \
-  -D mapreduce.job.reduces={NUM_REDUCERS} \
-  -files mapper2.py,sum_reducer.py,pair_reducer.py,item_counts.tsv \
-  -mapper "python3 mapper2.py" \
-  -combiner "python3 sum_reducer.py 0" \
-  -reducer "python3 pair_reducer.py {MIN_COUNT}" \
-  -input {MR_INPUT} -output {MR_STAGE2_OUT}"""
-stage2_sec, _ = sh(stage2_cmd, cwd=SCRIPT_DIR)
-mr_total_sec = stage1_sec + stage2_sec
-print(f"Stage 2 runtime: {stage2_sec:.1f}s | total MapReduce: {mr_total_sec:.1f}s")
+    min_support: float = MIN_SUPPORT
+    min_confidence: float = MIN_CONF
+    sample_fraction: float = SAMPLE_FRACTION
+    num_reducers: int = NUM_REDUCERS
+    hdfs_uri: str = HDFS
+    baskets_path: str = BASKETS_PARQUET
+    model_root: str = MODEL_ROOT
+    output_root: str = MR_OUTPUT_ROOT
+    work_dir: str = os.environ.get("MR_SCRIPT_DIR", "/home/myuser/mr_scripts")
 
-# %%
-# ==================================
-# Load MapReduce rules into Spark / pandas
-# ==================================
-from pyspark.sql import SparkSession, functions as F
-spark = SparkSession.builder.appName("cp422-mr-benchmark").getOrCreate()
-mr_pairs_df = (spark.read.option("sep", "\t")
-    .schema("item_a string, item_b string, pair_count long, support double, "
-            "conf_a_to_b double, conf_b_to_a double, lift double")
-    .csv("hdfs://spark-master:9000" + MR_STAGE2_OUT))
+    def __post_init__(self):
+        if not 0 < self.min_support <= 1:
+            raise ValueError("min_support must be in (0, 1]")
+        if not 0 <= self.min_confidence <= 1:
+            raise ValueError("min_confidence must be in [0, 1]")
+        if not 0 < self.sample_fraction <= 1:
+            raise ValueError("sample_fraction must be in (0, 1]")
+        if type(self.num_reducers) is not int or self.num_reducers < 1:
+            raise ValueError("num_reducers must be a positive integer")
+        # Never allow Hadoop cleanup to delete raw files, processed ETL data,
+        # the trained FP-Growth model, or an entire top-level HDFS directory.
+        if (not self.output_root.startswith("/cp422/output/")
+                or self.output_root.rstrip("/") == "/cp422/output"):
+            raise ValueError("output_root must be within /cp422/output/")
+        if not self.hdfs_uri.startswith("hdfs://"):
+            raise ValueError("hdfs_uri must be an HDFS URI")
 
-mr_pairs = mr_pairs_df.toPandas().sort_values("lift", ascending=False)
-print("Frequent pairs found by MapReduce:", len(mr_pairs))
-mr_pairs.head(10)
+    @property
+    def input_path(self):
+        return self.output_root.rstrip("/") + "/baskets_txt"
 
-# %%
-# ==================================
-# Benchmark vs Spark FP-Growth (reads Module 3's saved artifacts from HDFS)
-# ==================================
-import json, sys, pandas as pd
-sys.path.append("/home/myuser/myfiles/E-Commerce-Basket-Recommender")   # so `modules.fpgrowth` imports inside the container
+    @property
+    def stage1_path(self):
+        return self.output_root.rstrip("/") + "/stage1_items"
 
-freq_itemsets = spark.read.parquet(f"{MODEL_ROOT}/frequent_itemsets")
-rules_df      = spark.read.parquet(f"{MODEL_ROOT}/association_rules")
+    @property
+    def stage2_path(self):
+        return self.output_root.rstrip("/") + "/stage2_pairs"
 
-# Fair runtime: time ONLY the FP-Growth fit (+ forcing itemsets to materialise) on the same baskets.
-# The saved metrics 'elapsed_seconds' also includes validation + saving, so it is not comparable.
-TIME_FPG_FIT = True
-if TIME_FPG_FIT:
-    from modules.fpgrowth import train_fpgrowth      # repo root must be on sys.path (the master notebook already does this)
-    _b = spark.read.parquet(BASKETS_PARQUET)
-    _t0 = time.perf_counter()
-    _m = train_fpgrowth(_b, MIN_SUPPORT, MIN_CONF, 4)
-    _m.freqItemsets.count()
-    fpg_runtime_sec = time.perf_counter() - _t0
-else:
-    fpg_runtime_sec = json.loads(spark.read.text(f"{MODEL_ROOT}/metrics").first()["value"])["elapsed_seconds"]
-print(f"FP-Growth runtime: {fpg_runtime_sec:.1f}s")
 
-fpg_pairs_pd = (freq_itemsets.filter(F.size("items") == 2)
-                .select(F.col("items").cast("array<string>").alias("items"), "freq").toPandas())
-fpg_pair_set = {frozenset(x) for x in fpg_pairs_pd["items"]}
-mr_pair_set  = {frozenset((a, b)) for a, b in zip(mr_pairs["item_a"], mr_pairs["item_b"])}
+def prepare_training_input(spark, config=None):
+    """Export only historical training baskets for Hadoop Streaming.
 
-overlap = fpg_pair_set & mr_pair_set
-jaccard = len(overlap) / max(1, len(fpg_pair_set | mr_pair_set))
+    Spark FP-Growth trains on the identical train split with deduplicated,
+    non-null integer product IDs. Count the *persisted export* so the minimum
+    frequency threshold uses the actual number of records Hadoop receives.
 
-# directional rules from MapReduce (each pair gives up to two rules at minConfidence)
-mr_rule_count = int((mr_pairs["conf_a_to_b"] >= MIN_CONF).sum() + (mr_pairs["conf_b_to_a"] >= MIN_CONF).sum())
-fpg_pair_rules = rules_df.filter((F.size("antecedent") == 1) & (F.size("consequent") == 1)).count()
+    Returns a small metadata dict; does not run Hadoop or stop Spark.
+    """
+    cfg = config or MapReduceConfig()
+    baskets = spark.read.parquet(cfg.baskets_path).filter(F.col("split") == "train")
+    baskets = baskets.withColumn(
+        "items", F.expr("array_sort(array_distinct(filter(items, x -> x is not null)))")
+    ).filter(F.size("items") > 0)
 
-benchmark = pd.DataFrame({
-    "Metric": ["Runtime (s)", "Frequent pairs", "1-to-1 rules (conf >= %.2f)" % MIN_CONF,
-               "Pair overlap with FP-Growth", "Jaccard similarity of pair sets"],
-    "Hadoop MapReduce": [round(mr_total_sec, 1), len(mr_pair_set), mr_rule_count, len(overlap), round(jaccard, 4)],
-    "Spark FP-Growth":  [round(fpg_runtime_sec, 1), len(fpg_pair_set), fpg_pair_rules, len(overlap), round(jaccard, 4)],
-})
-# Correctness check: both systems count the same baskets, so shared pairs must have IDENTICAL counts.
-fpg_counts = {frozenset(x): int(f) for x, f in zip(fpg_pairs_pd["items"], fpg_pairs_pd["freq"])}
-mr_counts = {frozenset((a, b)): int(c) for a, b, c in zip(mr_pairs["item_a"], mr_pairs["item_b"], mr_pairs["pair_count"])}
-count_mismatches = [k for k in overlap if fpg_counts[k] != mr_counts[k]]
-print(f"Shared pairs: {len(overlap)} | pairs with differing counts: {len(count_mismatches)}")
-benchmark
+    if cfg.sample_fraction < 1.0:
+        baskets = baskets.sample(withReplacement=False, fraction=cfg.sample_fraction, seed=42)
 
-# %%
-# ==================================
-# Save benchmark + MapReduce rules to HDFS
-# ==================================
-spark.createDataFrame(benchmark.astype(str)).write.mode("overwrite").parquet(
-    "hdfs://spark-master:9000/cp422/output/benchmark_mr_vs_fpg")
-mr_pairs_df.write.mode("overwrite").parquet("hdfs://spark-master:9000/cp422/models/mr_pair_rules")
-print("Saved.")
+    rows = baskets.select(
+        F.concat_ws(
+            "\t",
+            F.col("order_id").cast("string"),
+            F.concat_ws(",", F.col("items").cast("array<string>"))
+        ).alias("value")
+    )
+    export_path = cfg.hdfs_uri + cfg.input_path
+    rows.write.mode("overwrite").text(export_path)
+    n_baskets = spark.read.text(export_path).count()
+    if n_baskets <= 0:
+        raise ValueError("No training baskets were exported")
+
+    min_count = math.ceil(cfg.min_support * n_baskets)
+    return {
+        "baskets": n_baskets,
+        "min_count": min_count,
+        "sample_fraction": cfg.sample_fraction,
+        "min_support": cfg.min_support,
+        "min_confidence": cfg.min_confidence,
+        "input_path": cfg.input_path,
+    }
+
+
+def _run_command(args, cwd=None):
+    """Run a real Hadoop/HDFS command, never through a shell interpreter."""
+    start = time.perf_counter()
+    outcome = subprocess.run(
+        list(args), cwd=cwd, check=False, capture_output=True, text=True
+    )
+    elapsed = time.perf_counter() - start
+    if outcome.returncode:
+        detail = ((outcome.stdout or "") + (outcome.stderr or ""))[-2500:]
+        raise RuntimeError(
+            f"Command failed ({outcome.returncode}): {args[:4]!r}\n{detail}"
+        )
+    return elapsed, (outcome.stdout or "") + (outcome.stderr or "")
+
+
+def _copy_scripts(work_dir):
+    """Materialize only disposable copies; source scripts stay in Git."""
+    directory = Path(work_dir)
+    directory.mkdir(parents=True, exist_ok=True)
+    for filename in STREAMING_SCRIPTS:
+        source = STREAMING_SOURCE_DIR / filename
+        if not source.is_file():
+            raise FileNotFoundError(f"Missing Hadoop Streaming script: {source}")
+        target = directory / filename
+        if source.resolve() != target.resolve():
+            shutil.copyfile(source, target)
+    return directory
+
+
+def _streaming_jar():
+    hadoop_home = os.environ.get("HADOOP_HOME", "/opt/hadoop")
+    jars = sorted(glob.glob(
+        str(Path(hadoop_home) / "share/hadoop/tools/lib/hadoop-streaming-*.jar")
+    ))
+    if not jars:
+        raise FileNotFoundError(f"Hadoop Streaming jar not found under {hadoop_home}")
+    return jars[0]
+
+
+def run_hadoop_streaming(export_metadata, config=None):
+    """Run two real YARN/Hadoop Streaming stages against the exported text.
+
+    Caller must ensure adequate YARN capacity. This function does NOT start
+    Spark or call spark.stop(). On the one-worker setup, finish/stop the Spark
+    application explicitly before launching these Hadoop jobs.
+
+    Only stage output subdirectories are removed before replacing results.
+    Do not compare a sample run with the saved full-data FP-Growth artifacts.
+    """
+    cfg = config or MapReduceConfig()
+    n_baskets = export_metadata["baskets"]
+    expected_count = math.ceil(cfg.min_support * n_baskets)
+    if export_metadata.get("min_count") != expected_count:
+        raise ValueError("Export support threshold does not match configuration")
+    if export_metadata.get("sample_fraction") != cfg.sample_fraction:
+        raise ValueError("Export sampling does not match configuration")
+    if export_metadata.get("input_path") != cfg.input_path:
+        raise ValueError("Export HDFS path does not match configuration")
+
+    work = _copy_scripts(cfg.work_dir)
+    jar = _streaming_jar()
+    for output in (cfg.stage1_path, cfg.stage2_path):
+        _run_command(["hdfs", "dfs", "-rm", "-r", "-f", output])
+
+    cmd_prefix = ["hadoop", "jar", jar]
+    stage1 = cmd_prefix + [
+        "-D", "mapreduce.job.name=cp422_stage1_items",
+        "-D", f"mapreduce.job.reduces={cfg.num_reducers}",
+        "-files", "mapper1.py,sum_reducer.py",
+        "-mapper", "python3 mapper1.py",
+        "-combiner", "python3 sum_reducer.py 0",
+        "-reducer", f"python3 sum_reducer.py {expected_count}",
+        "-input", cfg.input_path, "-output", cfg.stage1_path,
+    ]
+    stage1_sec, _ = _run_command(stage1, cwd=work)
+
+    counts_file = work / "item_counts.tsv"
+    counts_file.unlink(missing_ok=True)
+    (work / ".item_counts.tsv.crc").unlink(missing_ok=True)
+    _run_command([
+        "hdfs", "dfs", "-getmerge", cfg.stage1_path, "item_counts.tsv"
+    ], cwd=work)
+
+    # A stage missing/shuffling the special basket count would produce
+    # incorrect support, confidence, and lift even if pair totals looked right.
+    counts = {}
+    for line in counts_file.read_text().splitlines():
+        key, value = line.split("\t")
+        if key in counts:
+            raise ValueError(f"Duplicate Stage 1 key: {key}")
+        counts[key] = int(value)
+    if counts.get("__BASKETS__") != n_baskets:
+        raise ValueError("Stage 1 basket count differs from Spark export")
+    if not any(k != "__BASKETS__" for k in counts):
+        raise ValueError("No frequent items found; cannot run Stage 2")
+
+    stage2 = cmd_prefix + [
+        "-D", "mapreduce.job.name=cp422_stage2_pairs",
+        "-D", f"mapreduce.job.reduces={cfg.num_reducers}",
+        "-files", "mapper2.py,sum_reducer.py,pair_reducer.py,item_counts.tsv",
+        "-mapper", "python3 mapper2.py",
+        "-combiner", "python3 sum_reducer.py 0",
+        "-reducer", f"python3 pair_reducer.py {expected_count}",
+        "-input", cfg.input_path, "-output", cfg.stage2_path,
+    ]
+    stage2_sec, _ = _run_command(stage2, cwd=work)
+
+    return {
+        **dict(export_metadata),
+        "stage1_seconds": stage1_sec,
+        "stage2_seconds": stage2_sec,
+        "total_mining_seconds": stage1_sec + stage2_sec,
+        "frequent_items": len(counts) - 1,
+        "stage1_path": cfg.stage1_path,
+        "stage2_path": cfg.stage2_path,
+        "algorithm": "two-stage Hadoop Streaming Apriori frequent pairs",
+    }
+
+
+def load_pair_results(spark, config=None):
+    """Load Hadoop Stage 2 results back into Spark, without side effects."""
+    cfg = config or MapReduceConfig()
+    schema = (
+        "item_a string, item_b string, pair_count long, support double, "
+        "conf_a_to_b double, conf_b_to_a double, lift double"
+    )
+    return (
+        spark.read.option("sep", "\t").schema(schema)
+        .csv(cfg.hdfs_uri + cfg.stage2_path)
+    )
