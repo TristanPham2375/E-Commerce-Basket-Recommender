@@ -2,7 +2,7 @@
 
 **File:** [CP422_MarketBasket.ipynb](CP422_MarketBasket.ipynb)
 
-This single 32-cell notebook integrates Hadoop HDFS ingestion, Module 2 PySpark ETL, Module 3 FP-Growth, Module 5 ranked shopping-cart recommendations and holdout evaluation, and Module 4's **independent real Hadoop Streaming MapReduce baseline**. Reusable implementations live under <code>../modules/</code> and all four components have matching regression tests under <code>../tests/</code>.
+This single 35-cell notebook integrates Hadoop HDFS ingestion, Module 2 PySpark ETL, Module 3 FP-Growth, Module 4's **independent real Hadoop Streaming MapReduce baseline**, and Module 5 ranked shopping-cart recommendations and holdout evaluation. Reusable implementations live under <code>../modules/</code> and all four components have matching regression tests under <code>../tests/</code>.
 
 Run the notebook in **Docker-hosted JupyterLab at http://127.0.0.1:8888/lab** with a fresh Python kernel. It relies on the YARN/HDFS addresses and resource settings provided by the [portable infrastructure](../infrastructure/README.md), not local Spark execution in VS Code.
 
@@ -30,10 +30,10 @@ Execution proceeds in this order:
 1. Validate the Spark/YARN session and read the six original HDFS CSV inputs.
 2. Rebuild cleaned transaction, product, and basket Parquet data.
 3. Fit, validate and persist Spark FP-Growth at **support = 0.005**, **confidence = 0.10**.
-4. Load saved model artifacts and produce ranked recommendations for a sample shopping cart.
-5. Evaluate HitRate@K, Recall@K, cart coverage, and catalog coverage on future validation and reserved evaluation orders.
-6. Export **all historical training baskets** for independent Hadoop Streaming MapReduce.
-7. **Stop Spark**, run two Hadoop/YARN jobs, **restart Spark**, then perform exact frequent-pair and directional-rule comparisons and persist the benchmark.
+4. Load saved model artifacts and verify persistence and explainable association rules.
+5. Export **all historical training baskets** for independent Hadoop Streaming MapReduce.
+6. **Stop Spark**, run two Hadoop/YARN jobs, **restart Spark**, then perform exact frequent-pair and directional-rule comparisons and persist the benchmark.
+7. Reload saved rules and baskets in the active Spark session, produce ranked shopping-cart recommendations, evaluate HitRate@K/Recall@K/coverage, and optionally demonstrate interactive carts.
 
 The Module 4 stop/restart is deliberate: this one-worker YARN environment may not be able to run a Spark executor and Hadoop containers simultaneously. If the Hadoop phase fails, restore the Spark session before proceeding.
 
@@ -76,7 +76,7 @@ The original development environment passed **70/70 tests**: ETL 14, FP-Growth 1
 - Keep raw datasets, model HDFS data, and generated artifacts out of Git.
 - This notebook is executable technical evidence. The course report and analysis must be authored independently by the team under the instructor's guidance.
 
-## Interactive live-cart demonstration (Section 5.3)
+## Interactive live-cart demonstration (Section 6.3)
 
 The integrated notebook now includes a **read-only, on-demand shopping-cart prototype** immediately after Module 5. It uses the exact association-rule ranking policy as `modules/recommender.py`, but loads the small rules table and product catalog into Python memory once to avoid a Spark action for every cart request.
 
@@ -84,8 +84,8 @@ For a quick demonstration **on a cluster where the model and ETL outputs are alr
 
 1. Open the main notebook in the **Docker-hosted JupyterLab kernel**.
 2. Run the first Spark/YARN setup code cell in Section 0 (it performs a `spark.range(1000).count()` smoke test).
-3. Run the first code cell in **Section 5.3** once; it reads `hdfs://spark-master:9000/cp422/models/fpgrowth_support_005_conf_010/association_rules` and `/cp422/processed/etl/products` into memory.
-4. Edit `CART_PRODUCT_IDS = [26209]` in the second code cell of Section 5.3, and rerun **only that cell** to see named Top-5 recommendations and measured in-memory request time. Use an ID from the displayed product catalog for other carts. Empty-result carts are valid when no rules apply.
+3. Run the first code cell in **Section 6.3** once; it reads `hdfs://spark-master:9000/cp422/models/fpgrowth_support_005_conf_010/association_rules` and `/cp422/processed/etl/products` into memory.
+4. Edit `CART_PRODUCT_IDS = [26209]` in the second code cell of Section 6.3, and rerun **only that cell** to see named Top-5 recommendations and measured in-memory request time. Use an ID from the displayed product catalog for other carts. Empty-result carts are valid when no rules apply.
 
 No model retraining, HDFS writes, external packages beyond the Docker image, or MapReduce work is triggered by these cart requests. Inference timing excludes the initial HDFS loading and is **not a benchmark of production checkout API response latency**. For a full fresh-environment reproduction, complete the earlier ETL/model-building sections first.
 
