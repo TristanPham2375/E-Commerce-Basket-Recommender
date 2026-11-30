@@ -54,86 +54,18 @@ def sh(cmd, cwd=None, check=True):
 # ==================================
 # Write mapper / reducer scripts
 # ==================================
-(SCRIPT_DIR / "mapper1.py").write_text(r'''#!/usr/bin/env python3
-# Stage 1 mapper: input line = order_id <TAB> item,item,item
-# emits (item, 1) for each distinct item, plus (__BASKETS__, 1) per basket
-import sys
-for line in sys.stdin:
-    parts = line.rstrip("\n").split("\t")
-    if len(parts) < 2 or not parts[1]:
-        continue
-    print("__BASKETS__\t1")
-    for item in set(parts[1].split(",")):
-        print(item + "\t1")
-''')
-
-(SCRIPT_DIR / "sum_reducer.py").write_text(r'''#!/usr/bin/env python3
-# Sums values per key. argv[1] = min count (0 = no filtering, used as combiner).
-# The special key __BASKETS__ is always kept.
-import sys
-min_count = int(sys.argv[1]) if len(sys.argv) > 1 else 0
-cur, total = None, 0
-def flush():
-    if cur is not None and (cur == "__BASKETS__" or total >= min_count):
-        print(cur + "\t" + str(total))
-for line in sys.stdin:
-    k, v = line.rstrip("\n").split("\t")
-    if k != cur:
-        flush()
-        cur, total = k, 0
-    total += int(v)
-flush()
-''')
-
-(SCRIPT_DIR / "mapper2.py").write_text(r'''#!/usr/bin/env python3
-# Stage 2 mapper: keep only frequent items (from Stage 1), emit each item pair
-import sys
-from itertools import combinations
-freq = set()
-with open("item_counts.tsv") as f:
-    for l in f:
-        k, v = l.rstrip("\n").split("\t")
-        if k != "__BASKETS__":
-            freq.add(k)
-for line in sys.stdin:
-    parts = line.rstrip("\n").split("\t")
-    if len(parts) < 2 or not parts[1]:
-        continue
-    items = sorted(set(parts[1].split(",")) & freq)
-    for a, b in combinations(items, 2):
-        print(a + "," + b + "\t1")
-''')
-
-(SCRIPT_DIR / "pair_reducer.py").write_text(r'''#!/usr/bin/env python3
-# Stage 2 reducer: sum pair counts, keep >= min count, compute rule metrics.
-# argv[1] = min pair count. Output: a b count support conf(a->b) conf(b->a) lift
-import sys
-min_count = int(sys.argv[1])
-counts, N = {}, 0
-with open("item_counts.tsv") as f:
-    for l in f:
-        k, v = l.rstrip("\n").split("\t")
-        if k == "__BASKETS__":
-            N = int(v)
-        else:
-            counts[k] = int(v)
-def emit(key, total):
-    if key is None or total < min_count:
-        return
-    a, b = key.split(",")
-    support = total / N
-    print("\t".join([a, b, str(total), "%.6f" % support,
-                     "%.6f" % (total / counts[a]), "%.6f" % (total / counts[b]),
-                     "%.6f" % (total * N / (counts[a] * counts[b]))]))
-cur, total = None, 0
-for line in sys.stdin:
-    k, v = line.rstrip("\n").split("\t")
-    if k != cur:
-        emit(cur, total)
-        cur, total = k, 0
-    total += int(v)
-emit(cur, total)
-''')
+# Keep the mapper/reducer code in Git as ordinary source files; Hadoop's
+# -files option packages these exact scripts to executors during each job.
+# The runtime work directory holds only temporary copies and item_counts.tsv.
+import shutil
+STREAMING_SOURCE_DIR = Path(__file__).resolve().parent / "mapreduce_streaming"
+for script_name in ("mapper1.py", "sum_reducer.py", "mapper2.py", "pair_reducer.py"):
+    source = STREAMING_SOURCE_DIR / script_name
+    if not source.is_file():
+        raise FileNotFoundError(f"Missing Hadoop Streaming script: {source}")
+    target = SCRIPT_DIR / script_name
+    if source.resolve() != target.resolve():
+        shutil.copyfile(source, target)
 print("Scripts written to", SCRIPT_DIR)
 
 # %%
