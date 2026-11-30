@@ -4,9 +4,9 @@
 
 A distributed market-basket mining and product recommendation system built with the 2017 Instacart dataset, Hadoop HDFS/YARN, Apache Spark 3.5.8 (PySpark), Hadoop Streaming MapReduce, and JupyterLab.
 
-**Verification:** All **70 regression tests passed** on the original Windows/WSL2 development cluster. The full-data Hadoop Streaming comparison, FP-Growth and ranked recommendation evaluations, and 16-cell saved-artifact notebook demonstration were also verified there. The complete Docker environment, source notebook, modules, tests and setup instructions are included in this repository. The portable installer has been statically checked, but full fresh-device execution must be verified on each target environment.
+**Verification:** All **70 regression tests passed** on the original Windows/WSL2 development cluster. The full-data Hadoop Streaming comparison, FP-Growth and ranked recommendation evaluations, and 16-cell saved-artifact notebook demonstration were also verified there. The complete Docker environment, **35-cell / 18-code-cell source notebook**, modules, tests and setup instructions are included in this repository. The latest notebook additionally includes a **not-yet-runtime-verified interactive cart demo** in Section 6.3. The portable installer has been statically checked, but full fresh-device execution must be verified on each target environment.
 
-**For instructors and reviewers:** Start with [00_READ_ME_FIRST.md](00_READ_ME_FIRST.md) for the two-notebook explanation, how to view the recorded outputs, and the complete rerun procedure. The MyLS code ZIP includes a separate `submission/CP422_MarketBasket_Executed_Demo.ipynb` with previously recorded results in **all 16 code cells**; the source notebook in Git intentionally has blank outputs to support clean execution.
+**For instructors and reviewers:** Start with [00_READ_ME_FIRST.md](00_READ_ME_FIRST.md) for the two-notebook explanation, how to view the recorded outputs, and the complete rerun procedure. The MyLS code ZIP includes a separate `submission/CP422_MarketBasket_Executed_Demo.ipynb` with previously recorded results in **all 16 code cells of the older saved-artifact run**; those outputs do not demonstrate the later Module 4/5 reordering or the new live-cart section. The source notebook on GitHub intentionally has blank outputs to support clean execution.
 
 ## Quick start
 
@@ -45,7 +45,7 @@ When running, open [JupyterLab](http://127.0.0.1:8888/lab) and the notebook at <
 │   ├── mapreduce_streaming/       # Mapper/reducer scripts executed by YARN
 │   └── recommender.py             # Ranked recommendations and evaluation
 ├── notebook/
-│   ├── CP422_MarketBasket.ipynb   # Integrated execution notebook
+│   ├── CP422_MarketBasket.ipynb   # 18-code-cell integrated notebook + live-cart demo
 │   └── README.md                  # Notebook execution modes
 ├── tests/
 │   ├── test_etl.py
@@ -147,7 +147,7 @@ docker exec spark-master bash -lc 'cd /home/myuser/myfiles/E-Commerce-Basket-Rec
 
 ## Interactive shopping-cart demo (Section 6.3)
 
-The [integrated notebook](notebook/CP422_MarketBasket.ipynb) includes an **interactive, on-demand cart recommendation prototype** for the video demonstration. After the saved FP-Growth association rules and cleaned product catalog are available in HDFS, run the Spark initialization cell and the **first code cell in Section 6.3 once** to load the small trained rule set and catalog into Python memory. Then edit `CART_PRODUCT_IDS = [26209]` in the following cell and rerun that cell to display Top-5 recommended products, confidence, lift, score, and measured in-memory inference latency. No retraining or Spark job is needed for subsequent cart requests. [Step-by-step instructions](notebook/README.md#interactive-live-cart-demonstration-section-63).
+The [integrated notebook](notebook/CP422_MarketBasket.ipynb) includes an **interactive, on-demand cart recommendation prototype** for the video demonstration. This addition is not yet validated by a live cluster run. After the saved FP-Growth association rules and cleaned product catalog are available in HDFS, run the Spark initialization cell and the **first code cell in Section 6.3 once** to load the small trained rule set and catalog into Python memory. Then edit `CART_PRODUCT_IDS = [26209]` in the following cell and rerun that cell to display Top-5 recommended products, confidence, lift, score, and measured in-memory inference latency. No retraining or Spark job is needed for subsequent cart requests. [Step-by-step instructions](notebook/README.md#interactive-live-cart-demonstration-section-63).
 
 This is a **notebook-based interactive serving prototype**, not a hosted e-commerce API or a demonstrated production real-time checkout service. Inference timing does not include initial HDFS/model loading or network overhead.
 
