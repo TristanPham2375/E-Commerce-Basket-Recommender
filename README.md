@@ -4,7 +4,9 @@
 
 A distributed market-basket mining and product recommendation system built with the 2017 Instacart dataset, Hadoop HDFS/YARN, Apache Spark 3.5.8 (PySpark), Hadoop Streaming MapReduce, and JupyterLab.
 
-**Project status:** All **70 regression tests passed** on the original Windows/WSL2 development cluster. The saved-artifact master notebook path, full-data MapReduce jobs, model comparison, and ranked recommendation evaluation were also verified there. The portable Docker environment and installation documentation are included on <code>main</code>; **a fresh-device installation and full rebuild on macOS remain unverified**. Passing unit tests does not by itself establish a successful installation or end-to-end notebook run.
+**Verification:** All **70 regression tests passed** on the original Windows/WSL2 development cluster. The full-data Hadoop Streaming comparison, FP-Growth and ranked recommendation evaluations, and 16-cell saved-artifact notebook demonstration were also verified there. The complete Docker environment, source notebook, modules, tests and setup instructions are included in this repository. The portable installer has been statically checked, but full fresh-device execution must be verified on each target environment.
+
+**For instructors and reviewers:** Start with [00_READ_ME_FIRST.md](00_READ_ME_FIRST.md) for the two-notebook explanation, how to view the recorded outputs, and the complete rerun procedure. The MyLS code ZIP includes a separate `submission/CP422_MarketBasket_Executed_Demo.ipynb` with previously recorded results in **all 16 code cells**; the source notebook in Git intentionally has blank outputs to support clean execution.
 
 ## Quick start
 
@@ -32,6 +34,7 @@ When running, open [JupyterLab](http://127.0.0.1:8888/lab) and the notebook at <
 
 ~~~text
 .
+├── 00_READ_ME_FIRST.md           # Marker-facing submission and execution guide
 ├── infrastructure/
 │   ├── README.md                  # Windows / macOS / Linux setup and troubleshooting
 │   └── cluster/                   # Dockerfile, Hadoop/Spark configuration, scripts
@@ -119,6 +122,15 @@ Both methods processed the **same 3,214,874 training baskets**, using support **
 
 **These measurements are not an apples-to-apples speed comparison:** Hadoop timing omits Spark's export to Hadoop text input; Spark materialization includes reading/counting model outputs; and FP-Growth can mine larger itemsets whereas the Hadoop baseline intentionally stops at pairs. Reproduction time depends on hardware.
 
+## Execution evidence and grading
+
+The group submitted two notebook forms for different purposes:
+
+1. **Runnable source:** [`notebook/CP422_MarketBasket.ipynb`](notebook/CP422_MarketBasket.ipynb) has the full rebuild switches enabled and no saved execution outputs. It is the definitive executable code for evaluation, with all supporting modules in `modules/`.
+2. **Previously executed demonstration:** `submission/CP422_MarketBasket_Executed_Demo.ipynb` is included in the **MyLS code ZIP**, with saved outputs for all **16 Python code cells** and no stored execution errors. It reflects a completed *saved-artifact* session on the original Hadoop/Spark cluster: `RUN_ETL=False`, `RUN_FP_TRAINING=False`, `RUN_M4_HADOOP=False`. Its imports were updated to the final module filenames after the run; outputs were not regenerated. This notebook demonstrates reloading previously calculated results, **not** a new full-data training run.
+
+**To inspect the outputs**, extract the submitted ZIP and open the notebook under `submission/` in VS Code or JupyterLab. Don't use Run All merely to read saved outputs. **To rerun the workflow**, follow the [infrastructure guide](infrastructure/README.md) and use the *source* notebook with rebuild switches enabled. The professor's requested live demonstration is separate from the saved output record.
+
 ## Execute and test
 
 On a fresh cluster, first upload the Instacart CSVs with <code>bash infrastructure/cluster/upload_data.sh</code> (see the infrastructure guide). Open the [master notebook](notebook/CP422_MarketBasket.ipynb) through the **Docker-hosted JupyterLab kernel**, not a separate VS Code local kernel.
@@ -132,14 +144,6 @@ docker exec spark-master bash -lc 'cd /home/myuser/myfiles/E-Commerce-Basket-Rec
 ~~~
 
 **Verified on the original environment:** **70/70 passed** — ETL 14, FP-Growth 11, Hadoop MapReduce 29, and Recommender 16. Fresh-image tests must be rerun after any Docker rebuild.
-
-## Reproducibility limitations and remaining validation
-
-- **Verified:** full-data mining correctness, model comparison, recommendation evaluation, test suite, and saved-artifact notebook execution on the original Windows/WSL2 cluster.
-- **Not yet verified:** complete installation from a clean clone on a second device (especially Apple Silicon), and full end-to-end notebook rebuilding from raw HDFS inputs on that device.
-- **Resource note:** the single worker has 8,192 MB YARN capacity; Spark uses one 3 GB executor with 512 MB overhead. Module 4 deliberately stops Spark before starting Hadoop Streaming, then restarts it.
-- **Persistence note:** worker HDFS blocks are tied to the worker container. Use <code>docker compose stop</code> / <code>start</code> rather than deleting containers or volumes; keep the original CSV files backed up.
-- **Security note:** this is a local development environment with localhost-only published web ports. Jupyter authentication is disabled; do not expose it to untrusted networks.
 
 ## Credits, provenance, and AI disclosure
 
