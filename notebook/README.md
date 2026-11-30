@@ -1,53 +1,77 @@
-# Integrated master notebook
+# Integrated CP422 master notebook
 
-`CP422_MarketBasket.ipynb` is the **single** execution notebook for HDFS ingestion, tested Spark ETL, persisted FP-Growth, Module 5's ranked recommendation/evaluation, and Module 4's **independent two-stage Hadoop Streaming Apriori frequent-pair baseline**. Tested implementations live in `modules/`, while the Hadoop mappers/reducers are version-controlled under `modules/mapreduce_streaming/`.
+**File:** [CP422_MarketBasket.ipynb](CP422_MarketBasket.ipynb)
 
-Open this notebook in a **fresh Docker-hosted Jupyter kernel on Spark/YARN**. The development cluster has one YARN worker (8,192 MB node capacity), and Spark uses a single executor with a 3 GB heap, 512 MB overhead and one core.
+This single 32-cell notebook integrates Hadoop HDFS ingestion, Module 2 PySpark ETL, Module 3 FP-Growth, Module 5 ranked shopping-cart recommendations and holdout evaluation, and Module 4's **independent real Hadoop Streaming MapReduce baseline**. Reusable implementations live under <code>../modules/</code> and all four components have matching regression tests under <code>../tests/</code>.
 
-## Execution switches
+Run the notebook in **Docker-hosted JupyterLab at http://127.0.0.1:8888/lab** with a fresh Python kernel. It relies on the YARN/HDFS addresses and resource settings provided by the [portable infrastructure](../infrastructure/README.md), not local Spark execution in VS Code.
 
-- `RUN_ETL = True`: read the six raw HDFS Instacart CSVs, rebuild cleaned transactions/baskets/product Parquet.
-- `RUN_FP_TRAINING = True`: train historical-basket FP-Growth using 0.5% support / 10% confidence, validate, and save model.
-- `RUN_M5_EVALUATION = True`: evaluate ranked HitRate@K, Recall@K, cart/catalog coverage on validation and reserved evaluation baskets.
-- `RUN_M4_HADOOP = True`: export **all** training baskets, stop Spark, run two YARN Hadoop Streaming stages, restart Spark, verify exact parity with saved FP-Growth, separately measure FP-Growth fit and materialization, and persist results under `hdfs://spark-master:9000/cp422/output/mapreduce/full/`.
+## Prerequisites
 
-For a **fast demo on an already populated HDFS cluster**, set `RUN_ETL=False`, `RUN_FP_TRAINING=False`, `RUN_M4_HADOOP=False`; optionally set `RUN_M5_EVALUATION=False` if its completed evaluation is already documented. The reload path **requires existing data, saved FP-Growth artifacts, and the full Module 4 benchmark/pair outputs**. On a fresh cluster with uploaded raw CSVs, enable the rebuild switches.
+- Master and worker containers running and [health check](../infrastructure/README.md#3-verify-container-and-service-readiness) passed.
+- Six Instacart CSVs uploaded into HDFS under <code>/cp422/raw</code>.
+- PySpark 3.5.8 running in Docker; the first code cell submits a small YARN Spark count to verify execution.
+- One YARN worker with **8,192 MB node capacity** and maximum allocation **6,144 MB**. The notebook requests **one Spark executor, one CPU core, 3 GB heap, and 512 MB memory overhead**.
+- If Spark already started with different settings, restart the **notebook kernel** before executing the initial Spark setup cell.
 
-**YARN resource caveat:** the full Module 4 notebook section explicitly stops and restarts Spark around Hadoop Streaming. Do not run another Spark action while Hadoop is holding the one worker's containers. This is intentional and prevents resource starvation. If the Hadoop stage fails, restore the Spark session before continuing.
+## Full build vs. saved-results demonstration
 
-## Full-data Module 4 verification
+For a **first full execution** on a new cluster, the four switches in their corresponding notebook cells must be:
 
-The separately executed full-data Hadoop run processed **3,214,874 historical training baskets** with minimum support count **16,075**. Against the saved final FP-Growth model:
+~~~python
+RUN_ETL = True
+RUN_FP_TRAINING = True
+RUN_M5_EVALUATION = True
+RUN_M4_HADOOP = True
+~~~
 
-| Verification | Result |
-| --- | ---: |
-| Frequent pairs (Hadoop / Spark) | 74 / 74 |
-| One-to-one association rules (Hadoop / Spark) | 92 / 92 |
-| Frequent-pair Jaccard | 1.0 |
+Execution proceeds in this order:
+
+1. Validate the Spark/YARN session and read the six original HDFS CSV inputs.
+2. Rebuild cleaned transaction, product, and basket Parquet data.
+3. Fit, validate and persist Spark FP-Growth at **support = 0.005**, **confidence = 0.10**.
+4. Load saved model artifacts and produce ranked recommendations for a sample shopping cart.
+5. Evaluate HitRate@K, Recall@K, cart coverage, and catalog coverage on future validation and reserved evaluation orders.
+6. Export **all historical training baskets** for independent Hadoop Streaming MapReduce.
+7. **Stop Spark**, run two Hadoop/YARN jobs, **restart Spark**, then perform exact frequent-pair and directional-rule comparisons and persist the benchmark.
+
+The Module 4 stop/restart is deliberate: this one-worker YARN environment may not be able to run a Spark executor and Hadoop containers simultaneously. If the Hadoop phase fails, restore the Spark session before proceeding.
+
+For a faster **demonstration after a full successful build**, you may set <code>RUN_ETL=False</code>, <code>RUN_FP_TRAINING=False</code>, and <code>RUN_M4_HADOOP=False</code>, and optionally <code>RUN_M5_EVALUATION=False</code>. These switches rely on **existing persisted HDFS files**; they will not create the missing outputs on a newly installed device.
+
+## Reference results from the original Windows/WSL2 cluster
+
+| Result | Verified value |
+|---|---:|
+| Historical training baskets | 3,214,874 |
+| Validation baskets | 26,084 |
+| Reserved evaluation baskets | 105,125 |
+| FP-Growth frequent itemsets | 326 |
+| FP-Growth directional rules | 92 |
+| MapReduce and FP-Growth frequent pairs | 74 each |
+| One-to-one directional rules | 92 each |
 | Pair-count mismatches | 0 |
-| Metric and directional-rule parity | Passed |
+| Frequent-pair Jaccard similarity | 1.0 |
+| Module 5 HitRate@5, validation / evaluation | 3.51% / 3.38% |
+| Module 5 cart coverage, validation / evaluation | 55.57% / 55.88% |
 
-Observed benchmark timings on the one-worker development cluster:
+The **two Hadoop Streaming stages took 67.26 seconds** excluding Spark input export. FP-Growth fitting took **16.30 seconds**, and cumulative fitting plus materialization took **307.97 seconds**. These are **not comparable end-to-end runtimes** because the timed scopes and algorithmic outputs differ.
 
-| Measurement | Duration |
-| --- | ---: |
-| Hadoop Streaming: Stage 1 + Stage 2 only | 67.26 seconds |
-| Spark FP-Growth estimator fitting | 16.30 seconds |
-| Spark FP-Growth fit + output materialization | 307.97 seconds |
+See the [project README](../README.md) for the complete threshold comparison and evaluation details.
 
-**Not a like-for-like speed ranking:** Hadoop excludes Parquet-to-text export; the Spark materialization timing includes counting frequent itemsets and rules; FP-Growth handles larger itemsets while the Hadoop baseline mines pairs only.
+## Regression tests
 
-Module 5 separately achieved **HitRate@5 = 3.51%** on validation and **3.38%** on reserved evaluation, with cart coverage **55.57% / 55.88%**. Its 16 regression tests passed against Spark 3.5.8.
+From a **host terminal** with the cluster running:
 
-## Tests and outstanding verification
+~~~bash
+docker exec spark-master bash -lc 'cd /home/myuser/myfiles/E-Commerce-Basket-Recommender && python -m pytest tests/ -q'
+~~~
 
-```bash
-cd /home/myuser/myfiles/E-Commerce-Basket-Recommender
-python -m pytest tests/ -q
-```
+The original development environment passed **70/70 tests**: ETL 14, FP-Growth 11, MapReduce 29, and Recommender 16. Run them again on a fresh image. Unit tests verify logic and notebook structure but **cannot replace full Hadoop/YARN execution**.
 
-Modules 2, 3 and 5 have **41 previously passing tests**. Module 4 had **28 passing tests** after the benchmark-persistence work, and an additional notebook-integration syntax test has been added; run the complete suite after pulling the latest integration branch.
+## Reproducibility status and usage constraints
 
-The real Hadoop Streaming dry run (32,532 baskets) and full-data run succeeded separately. The newly integrated Module 4 notebook section must still be smoke-tested, and the reproducible Docker/bootstrap configuration and clean-device deployment are still pending.
-
-This notebook is an executable technical artifact, **not** the team's separately authored project report.
+- The saved-artifact master notebook path and full-data Hadoop comparison were verified on the original development machine.
+- A complete fresh-device installation and notebook rebuild (especially on Apple Silicon) still need execution evidence.
+- Keep raw datasets, model HDFS data, and generated artifacts out of Git.
+- This notebook is executable technical evidence. The course report and analysis must be authored independently by the team under the instructor's guidance.
