@@ -92,13 +92,17 @@ Run inside the spark-master container, from the project folder:
 
 The previously verified suite contains 70 passing tests.
 
-## 7. Stop the cluster
+## 7. Safely stop and restart the cluster
 
-From infrastructure/cluster/, run:
+From infrastructure/cluster/, stop existing containers without removing them:
 
-`docker compose down`
+`docker compose stop`
 
-Do not add -v unless you intend to delete persistent volumes.
+Restart the same containers with:
+
+`docker compose start`
+
+Avoid `docker compose down`, `down -v` and volume pruning: the worker container does not have a dedicated HDFS data volume, and removing containers can lose HDFS DataNode blocks. Keep the original six CSV files so HDFS can be rebuilt if needed.
 
 ## Reproducibility status
 
