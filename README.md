@@ -6,7 +6,7 @@ A distributed market-basket mining and product recommendation system built with 
 
 **Verification:** All **70 regression tests passed** on the original Windows/WSL2 development cluster. The full-data Hadoop Streaming comparison, FP-Growth and ranked recommendation evaluations, and 16-cell saved-artifact notebook demonstration were also verified there. The complete Docker environment, **35-cell / 18-code-cell source notebook**, modules, tests and setup instructions are included in this repository. The latest notebook additionally includes a **not-yet-runtime-verified interactive cart demo** in Section 6.3. The portable installer has been statically checked, but full fresh-device execution must be verified on each target environment.
 
-**For instructors and reviewers:** Start with [00_READ_ME_FIRST.md](00_READ_ME_FIRST.md) to choose between the two notebooks. The updated `submission/CP422_MarketBasket_Executed_Demo.ipynb` contains the **current 18-code-cell notebook, Module 4 before Module 5, and the interactive live-cart section**. It retains **15 saved outputs** only where code matched the previous verified run. The updated Module 5 loading cell and two new live-cart cells must be executed on the cluster to generate their outputs. The runnable source notebook intentionally has cleared outputs for a clean rebuild.
+**For instructors and reviewers:** Start with [00_READ_ME_FIRST.md](00_READ_ME_FIRST.md) to choose between the two notebooks. The updated `submission/CP422_MarketBasket_Executed_Demo.ipynb` contains the **current 18-code-cell notebook, Module 4 before Module 5, and the interactive live-cart section**. It retains **15 saved outputs from exact code-matching cells plus two newly executed live-cart outputs (17/18 code cells with outputs)**. The updated Module 5 loading cell is the only unexecuted cell; a full reordered end-to-end run has not yet been verified. The runnable source notebook intentionally has cleared outputs for a clean rebuild.
 
 ## Quick start
 
@@ -48,7 +48,7 @@ When running, open [JupyterLab](http://127.0.0.1:8888/lab) and the notebook at <
 │   ├── CP422_MarketBasket.ipynb   # 18-code-cell integrated notebook + live-cart demo
 │   └── README.md                  # Notebook execution modes
 └── submission/
-    └── CP422_MarketBasket_Executed_Demo.ipynb  # Current demo; 15 preserved outputs
+    └── CP422_MarketBasket_Executed_Demo.ipynb  # Current demo; 17 saved outputs
 ├── tests/
 │   ├── test_etl.py
 │   ├── test_fpgrowth.py
@@ -129,7 +129,7 @@ Both methods processed the **same 3,214,874 training baskets**, using support **
 The group submitted two notebook forms for different purposes:
 
 1. **Runnable source:** [`notebook/CP422_MarketBasket.ipynb`](notebook/CP422_MarketBasket.ipynb) has the full rebuild switches enabled and no saved execution outputs. It is the definitive executable code for evaluation, with all supporting modules in `modules/`.
-2. **Saved-artifact demonstration:** `submission/CP422_MarketBasket_Executed_Demo.ipynb` is included in the **MyLS code ZIP**. It contains the **same 18 code cells as the current source notebook** (including live-cart Section 6.3), with saved outputs in **15 unchanged cells from an earlier run**. Its updated Module 5 loading cell and both new live-cart cells have no saved outputs yet; the current notebook has **not** been run top-to-bottom. The demo reuses existing HDFS artifacts (`RUN_ETL=False`, `RUN_FP_TRAINING=False`, `RUN_M4_HADOOP=False`) rather than retraining all data.
+2. **Saved-artifact demonstration:** `submission/CP422_MarketBasket_Executed_Demo.ipynb` is included in the **MyLS code ZIP**. It contains the **same 18 code cells as the current source notebook** (including live-cart Section 6.3), with saved outputs in **15 unchanged cells from an earlier run plus two newly executed live-cart cells**. Its updated Module 5 loading cell remains without saved output; the current notebook has **not** been run top-to-bottom. The demo reuses existing HDFS artifacts (`RUN_ETL=False`, `RUN_FP_TRAINING=False`, `RUN_M4_HADOOP=False`) rather than retraining all data.
 
 **To inspect the outputs**, extract the submitted ZIP and open the notebook under `submission/` in VS Code or JupyterLab. Don't use Run All merely to read saved outputs. **To rerun the workflow**, follow the [infrastructure guide](infrastructure/README.md) and use the *source* notebook with rebuild switches enabled. The professor's requested live demonstration is separate from the saved output record.
 
@@ -149,7 +149,7 @@ docker exec spark-master bash -lc 'cd /home/myuser/myfiles/E-Commerce-Basket-Rec
 
 ## Interactive shopping-cart demo (Section 6.3)
 
-The [integrated notebook](notebook/CP422_MarketBasket.ipynb) includes an **interactive, on-demand cart recommendation prototype** for the video demonstration. This addition is not yet validated by a live cluster run. After the saved FP-Growth association rules and cleaned product catalog are available in HDFS, run the Spark initialization cell and the **first code cell in Section 6.3 once** to load the small trained rule set and catalog into Python memory. Then edit `CART_PRODUCT_IDS = [26209]` in the following cell and rerun that cell to display Top-5 recommended products, confidence, lift, score, and measured in-memory inference latency. No retraining or Spark job is needed for subsequent cart requests. [Step-by-step instructions](notebook/README.md#interactive-live-cart-demonstration-section-63).
+The [integrated notebook](notebook/CP422_MarketBasket.ipynb) includes an **interactive, on-demand cart recommendation prototype** for the video demonstration. The demo was executed on the working YARN/HDFS cluster using the saved rule model; the observed in-memory Limes-cart inference was 7.34 ms. This does not establish production end-to-end latency or a full pipeline rerun. After the saved FP-Growth association rules and cleaned product catalog are available in HDFS, run the Spark initialization cell and the **first code cell in Section 6.3 once** to load the small trained rule set and catalog into Python memory. Then edit `CART_PRODUCT_IDS = [26209]` in the following cell and rerun that cell to display Top-5 recommended products, confidence, lift, score, and measured in-memory inference latency. No retraining or Spark job is needed for subsequent cart requests. [Step-by-step instructions](notebook/README.md#interactive-live-cart-demonstration-section-63).
 
 This is a **notebook-based interactive serving prototype**, not a hosted e-commerce API or a demonstrated production real-time checkout service. Inference timing does not include initial HDFS/model loading or network overhead.
 
