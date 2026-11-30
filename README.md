@@ -145,6 +145,12 @@ docker exec spark-master bash -lc 'cd /home/myuser/myfiles/E-Commerce-Basket-Rec
 
 **Verified on the original environment:** **70/70 passed** — ETL 14, FP-Growth 11, Hadoop MapReduce 29, and Recommender 16. Fresh-image tests must be rerun after any Docker rebuild.
 
+## Interactive shopping-cart demo (Section 5.3)
+
+The [integrated notebook](notebook/CP422_MarketBasket.ipynb) includes an **interactive, on-demand cart recommendation prototype** for the video demonstration. After the saved FP-Growth association rules and cleaned product catalog are available in HDFS, run the Spark initialization cell and the **first code cell in Section 5.3 once** to load the small trained rule set and catalog into Python memory. Then edit `CART_PRODUCT_IDS = [26209]` in the following cell and rerun that cell to display Top-5 recommended products, confidence, lift, score, and measured in-memory inference latency. No retraining or Spark job is needed for subsequent cart requests. [Step-by-step instructions](notebook/README.md#interactive-live-cart-demonstration-section-53).
+
+This is a **notebook-based interactive serving prototype**, not a hosted e-commerce API or a demonstrated production real-time checkout service. Inference timing does not include initial HDFS/model loading or network overhead.
+
 ## Credits, provenance, and AI disclosure
 
 Docker/Hadoop/Spark infrastructure adapted from [cmdviegas/hadoop-spark](https://github.com/cmdviegas/hadoop-spark); upstream licenses are retained under <code>infrastructure/cluster/</code>. Original teammate contributions and prior module versions remain available in Git history. Module-level AI assistance acknowledgments are preserved in source files.
