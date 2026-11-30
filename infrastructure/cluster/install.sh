@@ -7,7 +7,7 @@ cd "$ROOT"
 echo "=== CP422 Portable Cluster Installer ==="
 
 # 1. Check required host commands.
-for cmd in docker python3 openssl; do
+for cmd in docker python3; do
     if ! command -v "$cmd" >/dev/null 2>&1; then
         echo "[ERROR] Missing dependency: $cmd" >&2
         exit 1
