@@ -10,7 +10,7 @@
 # (C) 2022-2025 CARLOS M D VIEGAS
 # https://github.com/cmdviegas
 
-# Description: This Dockerfile creates an image of Apache Hadoop 3.4.1 and Apache Spark 3.5.5.
+# Description: Portable Hadoop 3.4.1 + Spark 3.5.8 Docker image for the CP422 project.
 
 # How it works:
 # This Dockerfile uses Ubuntu Linux as the base system, then downloads and installs Hadoop and Spark along with all necessary dependencies to run the cluster. The resulting Docker image will contain a fully distributed Hadoop cluster with multiple worker nodes.
