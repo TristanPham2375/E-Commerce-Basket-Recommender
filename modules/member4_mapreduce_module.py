@@ -454,8 +454,75 @@ def compare_saved_fpgrowth(
         if fpgrowth_fit_seconds is not None else None
     )
     result["runtime_note"] = (
-        "Hadoop runtime measures two YARN MapReduce jobs only; excludes "
-        "Spark Parquet-to-text export. FP-Growth runtime, if supplied, "
-        "measures model fit/materialization only, not validation or saving."
+        "Hadoop runtime measures only its two YARN MapReduce stages, "
+        "excluding Spark Parquet-to-text export. FP-Growth model fitting "
+        "and fit-plus-materialization are separate measurements: "
+        "materialization includes counting frequent itemsets and rules. "
+        "The algorithms mine different itemset sizes, so these timings "
+        "must not be represented as a like-for-like performance ranking."
     )
     return result
+
+
+def finalize_benchmark_record(
+    comparison, fpgrowth_fit_seconds,
+    fpgrowth_fit_plus_materialization_seconds
+):
+    """Add both measured Spark timings without altering verified comparison.
+
+    The two Spark durations are cumulative: the second includes fitting
+    and materializing both freqItemsets and associationRules. The Hadoop
+    measurement covers its two streaming mining jobs, not input export.
+    """
+    if not comparison.get("counts_and_metrics_verified") or not comparison.get("rule_sets_identical"):
+        raise ValueError("Benchmark comparison must pass parity checks before saving")
+    fit = float(fpgrowth_fit_seconds)
+    cumulative = float(fpgrowth_fit_plus_materialization_seconds)
+    if not math.isfinite(fit) or not math.isfinite(cumulative) or fit < 0 or cumulative < fit:
+        raise ValueError("Invalid FP-Growth timings: cumulative must be >= fitting time")
+    result = dict(comparison)
+    result["fpgrowth_fit_seconds"] = fit
+    result["fpgrowth_fit_plus_materialization_seconds"] = cumulative
+    result["fpgrowth_materialization_extra_seconds"] = cumulative - fit
+    result["measurement_scope"] = {
+        "hadoop_two_stage_mining_seconds": (
+            "Stage 1 and Stage 2 Hadoop Streaming wall-clock runtime only; "
+            "excludes exporting baskets from Spark to HDFS text"
+        ),
+        "fpgrowth_fit_seconds": (
+            "Time spent in train_fpgrowth estimator fit"
+        ),
+        "fpgrowth_fit_plus_materialization_seconds": (
+            "Cumulative fit time plus sequential freqItemsets.count() and "
+            "associationRules.count() actions"
+        ),
+    }
+    return result
+
+
+def save_benchmark_record(spark, record, config=None):
+    """Persist one JSON benchmark record under Module 4's own HDFS output.
+
+    Does not overwrite ETL products/baskets, the FP-Growth model, or the
+    separate raw Hadoop stage outputs. Returns the exact HDFS URI written.
+    """
+    cfg = config or MapReduceConfig()
+    if not record.get("counts_and_metrics_verified") or not record.get("rule_sets_identical"):
+        raise ValueError("Cannot persist an unverified benchmark")
+    if record.get("fpgrowth_fit_plus_materialization_seconds") is None:
+        raise ValueError("Record must include both FP-Growth timing measurements")
+    if cfg.sample_fraction != 1.0:
+        raise ValueError("Final benchmark must use the full training split")
+    dest = cfg.hdfs_uri + cfg.output_root + "/benchmark_metrics"
+    payload = json.dumps(record, sort_keys=True, allow_nan=False)
+    spark.createDataFrame([(payload,)], ["value"]).coalesce(1).write.mode(
+        "overwrite"
+    ).text(dest)
+    return dest
+
+
+def load_benchmark_record(spark, config=None):
+    """Reload the persisted benchmark as a Python dictionary."""
+    cfg = config or MapReduceConfig()
+    path = cfg.hdfs_uri + cfg.output_root + "/benchmark_metrics"
+    return json.loads(spark.read.text(path).first()["value"])
