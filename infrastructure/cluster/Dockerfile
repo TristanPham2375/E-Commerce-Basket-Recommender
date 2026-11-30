@@ -122,6 +122,7 @@ RUN \
         graphframes \
         pyspark==${SPARK_VERSION} \
         pyarrow==20.0.0 \
+        pytest==8.3.5 \
         jupyterlab==4.4.2 \
     && \
     # Clean apt cache \
