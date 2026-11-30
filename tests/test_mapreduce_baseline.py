@@ -239,13 +239,15 @@ def test_runner_builds_two_real_hadoop_commands(monkeypatch, tmp_path):
 
     monkeypatch.setattr(mr, "_run_command", mock_command)
     monkeypatch.setattr(mr, "_streaming_jar", lambda: "/opt/hadoop/hadoop-streaming.jar")
+    monkeypatch.setattr(mr, "_hadoop_bin", lambda name: f"/opt/test-hadoop/bin/{name}")
     metadata = {
         "baskets": 100, "min_count": 1,
         "sample_fraction": 1.0, "input_path": cfg.input_path
     }
 
     result = mr.run_hadoop_streaming(metadata, config=cfg)
-    hadoop_jobs = [cmd for cmd in commands if cmd[:2] == ["hadoop", "jar"]]
+    hadoop_jobs = [cmd for cmd in commands if cmd[:2] == ["/opt/test-hadoop/bin/hadoop", "jar"]]
+    assert any(cmd[0] == "/opt/test-hadoop/bin/hdfs" for cmd in commands)
     assert len(hadoop_jobs) == 2
     assert "mapper1.py,sum_reducer.py" in hadoop_jobs[0]
     assert "mapper2.py,sum_reducer.py,pair_reducer.py,item_counts.tsv" in hadoop_jobs[1]
@@ -267,6 +269,7 @@ def test_runner_rejects_wrong_hadoop_basket_count(monkeypatch, tmp_path):
         return 0.1, ""
     monkeypatch.setattr(mr, "_run_command", mock_command)
     monkeypatch.setattr(mr, "_streaming_jar", lambda: "streaming.jar")
+    monkeypatch.setattr(mr, "_hadoop_bin", lambda name: f"/opt/test-hadoop/bin/{name}")
     metadata = {
         "baskets": 100, "min_count": 1,
         "sample_fraction": 1.0, "input_path": cfg.input_path
@@ -348,3 +351,16 @@ def test_config_rejects_parent_path_traversal():
         with pytest.raises(ValueError, match="output_root"):
             mr.MapReduceConfig(output_root=path)
 
+
+
+def test_hadoop_binary_resolves_HADOOP_HOME_without_path(monkeypatch, tmp_path):
+    home = tmp_path / "hadoop"
+    (home / "bin").mkdir(parents=True)
+    for name in ("hadoop", "hdfs"):
+        (home / "bin" / name).write_text("#!/bin/sh\\n")
+    monkeypatch.setenv("HADOOP_HOME", str(home))
+    monkeypatch.setenv("PATH", str(tmp_path))
+    assert mr._hadoop_bin("hadoop") == str(home / "bin" / "hadoop")
+    assert mr._hadoop_bin("hdfs") == str(home / "bin" / "hdfs")
+    with pytest.raises(ValueError, match="Unsupported"):
+        mr._hadoop_bin("yarn")
